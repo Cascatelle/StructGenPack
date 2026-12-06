@@ -1,8 +1,4 @@
 build/
+.xmake/
 __pycache__/
 *.pyc
-*.exe
-*.obj
-*.lib
-*.pdb
-.xmake/

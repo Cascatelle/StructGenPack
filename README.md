@@ -40,6 +40,11 @@ node reference/js/sgpk.mjs conformance
 
 产物 `build/windows/x64/release/sgpk.lib`：静态库（依赖 xmake 的 miniz 包）。
 
+## 预编译库
+
+`prebuilt/windows-x64/` 提供 **v1.1.0 自包含静态库**（已合并 miniz，Windows x64 / MSVC ABI / **/MD**），
+含头文件、`SHA256SUMS` 与链接说明，见 [prebuilt/windows-x64/README.md](prebuilt/windows-x64/README.md)。
+
 真实蓝图工具（`sgpk_convert`、`sgpk_bench_real`）需要同级的 `../LitematicaBE-26.60` 提供 `.litematic` 读写：
 
 ```powershell
