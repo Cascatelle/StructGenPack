@@ -18,11 +18,12 @@ StructGenPack/
 │   ├── SgpkWriterParts.*     # 调色板/附加层/方块实体段编码
 │   ├── SgpkReader.cpp        # 读取端（manifest、随机访问解码）
 │   ├── SgpkReaderParse.cpp   # manifest / 调色板 / 附加层 / 方块实体解析
-│   └── sgpk_c.cpp            # C ABI 实现
-├── tests/                    # make_fixture / abi_smoke / bench_shapes / bench_real / convert_litematic
+│   ├── sgpk_c.cpp            # C ABI 读取实现
+│   └── sgpk_write_c.cpp      # C ABI 写入器 + 一次性读取
+├── tests/                    # make_fixture / abi_smoke / abi_write / bench_shapes / bench_real / convert_litematic
 ├── conformance/              # sample.sgpk + expected.json + expected.txt
-├── reference/                # Python / JS / Rust / Go 参考解析器
-├── tools/                    # v0 原型与历史反例脚本（已由 C++ 实现取代）
+├── reference/                # Python / JS / Rust / Go 参考读写实现
+├── tools/                    # sgpk_verify / sgpk2mcstructure / mcstructure2sgpk / check_writers.py
 └── docs/format.md            # 格式规范
 ```
 
@@ -118,17 +119,30 @@ sgpk_writer_destroy(writer);
 
 `conformance/sample.sgpk` 由 C++ 写入端生成；`expected.json` / `expected.txt` 记录每个结构的名字、范围、非默认格数、调色板（含状态类型）和网格 FNV-1a64。任何语言的解析器只要复现同样的值即视为通过。
 
-| 语言 | 方式 | 状态 |
-|---|---|---|
-| C | 静态库 + `sgpk.h` | 已实跑通过 |
-| Python | 纯解析（zlib + crc32） | 已实跑通过 |
-| JavaScript/Node | 纯解析（`node:zlib`） | 已实跑通过 |
-| Rust | FFI 链接 `sgpk.lib` | 已实跑通过 |
-| Go | 纯解析（`compress/flate`） | 源码就绪，本机无 Go 工具链未实跑 |
+| 语言 | 读取 | 创建（写入） | 方式 |
+|---|---|---|---|
+| C | 已实跑 | 已实跑 | 静态库 + `sgpk.h`（`sgpk_reader` / `sgpk_writer` / `sgpk_load`） |
+| C++ | 已实跑 | 已实跑 | `sgpk::Reader` / `sgpk::writeSgpk` |
+| Python | 已实跑 | 已实跑 | 纯标准库（zlib + crc32） |
+| JavaScript/Node | 已实跑 | 已实跑 | `node:zlib` |
+| Rust | 已实跑 | 已实跑 | FFI 链接 `sgpk.lib` |
+| Go | 源码就绪 | 源码就绪 | 纯标准库（`compress/flate`）；本机无 Go 工具链，未实跑 |
+
+### 跨语言写入自检
+
+三种可跑语言（Python / JS / Rust）都会读 `conformance/sample.sgpk` 再写回一份，由 C++ `sgpk_verify` 比对语义：
+
+```powershell
+XMAKE_STATS=false xmake -y
+SGPK_RUST_BIN=build/writers/sgpk_ffi.exe python -B tools/check_writers.py
+```
+
+输出应包含 `3 language writer(s) passed`，即三种语言写出的文件与 C++ 写入端逐结构一致（名字/尺寸/调色板/附加层/方块实体/网格哈希）。
 
 ## 设计边界
 
 - 单结构格数只受 64 位计数限制；写端按 `packTarget`（默认 1 MiB）自动分包，每包独立 CRC。
 - 压缩率数据依赖：重复/稀疏/薄片占优，高熵数据最多持平；反例基准见 `tests/bench_shapes.cpp`。
 - 读取端只做结构与附加层/方块实体解码，不解释 NBT 语义；方块实体内容由调用方决定。
-- 写入端与读取端共享 `SgpkChunk.h` 的编码约定，任何模式变更必须同时更新 `reference/` 下的解析器。
+- 写入端与读取端共享 `SgpkChunk.h` 的编码约定，任何模式变更必须同时更新 `reference/` 下的读写实现。
+- 参考写入器只保证格式正确与语义一致，不追求与 C++ 写入端相同的压缩率（C++ 端有包内去重、局部调色板与整条取舍）。

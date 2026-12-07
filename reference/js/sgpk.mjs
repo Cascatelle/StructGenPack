@@ -346,4 +346,7 @@ function main() {
   process.exit(failures === 0 ? 0 : 1);
 }
 
-main();
+if (process.argv[1] && /sgpk\.mjs$/.test(process.argv[1].replace(/\\/g, "/"))) {
+  main();
+}
+export { Reader, fnvGrid, crc32 };

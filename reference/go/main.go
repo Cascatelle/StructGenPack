@@ -13,6 +13,17 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "write" {
+		if len(os.Args) != 4 {
+			fmt.Println("usage: go run . write <in.sgpk> <out.sgpk>")
+			os.Exit(2)
+		}
+		if err := runWrite(os.Args[2], os.Args[3]); err != nil {
+			fmt.Printf("[FAIL] %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	root := "tools/sgpk-lib/conformance"
 	if len(os.Args) > 1 {
 		root = os.Args[1]
