@@ -7,7 +7,7 @@ SGPK 是一种面向 **Minecraft 投影与结构** 的单文件存档格式：�
 本项目是 **独立库**：不依赖 LitematicaBE、StructGen 或任何 Minecraft 服务端组件，
 采用 **MIT License**，格式规范与实现都是本项目自己的。
 
-## 30 秒示例
+## 示例
 
 写入一个 `.sgpk`（C ABI，完整示例见 [C ABI 参考](docs/api-c.md)）：
 
