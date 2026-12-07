@@ -1,6 +1,6 @@
 #pragma once
 
-// SGPK：单文件多包封存的投影存档格式（见 docs/sgpk-format.md）。
+// SGPK：单文件多包封存的投影存档格式（见 docs/format.md）。
 // 本模块只依赖标准库与 miniz，不依赖 BDS / LeviLamina，便于离线回归。
 
 #include <cstddef>
@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace litematicabe::core::sgpk {
+namespace sgpk {
 
 inline constexpr std::uint8_t  kMagic[4]         = {'S', 'G', 'P', 'K'};
 inline constexpr std::uint16_t kVersionMajor     = 1;
@@ -151,4 +151,4 @@ private:
     std::vector<StructureRecord>                 mStructures;
 };
 
-} // namespace litematicabe::core::sgpk
+} // namespace sgpk

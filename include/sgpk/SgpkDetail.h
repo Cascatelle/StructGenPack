@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace litematicabe::core::sgpk::detail {
+namespace sgpk::detail {
 
 inline void putU8(std::vector<std::uint8_t>& out, std::uint8_t v) { out.push_back(v); }
 
@@ -228,4 +228,4 @@ inline void packBits(std::vector<std::uint8_t>& out, std::vector<std::uint16_t> 
     }
 }
 
-} // namespace litematicabe::core::sgpk::detail
+} // namespace sgpk::detail

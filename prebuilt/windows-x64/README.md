@@ -1,10 +1,11 @@
 # SGPK 预编译静态库（Windows x64）
 
-- 版本：**1.2.0**（格式 1.1）
+- 版本：**1.3.0**（格式 1.1）
 - 平台：Windows x64，MSVC ABI
 - 编译器：clang-cl，**/MD** 运行时
 - 自包含：已合并 miniz（public domain / Unlicense），链接时不需要额外库
 - 新增：C ABI 写入器（`sgpk_writer_*`，直接创建 .sgpk）、`sgpk_load` 一次读取、附加层/方块实体 getter
+- 1.3.0：C++ 命名空间由 `litematicabe::core::sgpk` 改为 `sgpk`（C ABI 不变）
 
 ## 内容
 

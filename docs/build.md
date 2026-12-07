@@ -33,7 +33,7 @@ clang++ -std=c++20 -O2 -Iinclude -c src/*.cpp
 
 ## 预编译库
 
-`prebuilt/windows-x64/` 提供 v1.2.0 的 Windows x64 静态库：
+`prebuilt/windows-x64/` 提供 v1.3.0 的 Windows x64 静态库：
 
 ```text
 prebuilt/windows-x64/
@@ -72,7 +72,7 @@ target_link_libraries(app PRIVATE sgpk)
 ## 版本
 
 - 格式版本：1.1（`sgpk_format_major/minor`）
-- 库版本字符串：`SGPK 1.2.0`
+- 库版本字符串：`SGPK 1.3.0`
 - 预编译包版本：见 `prebuilt/windows-x64/VERSION`
 
 ## 校验预编译包

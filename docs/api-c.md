@@ -138,7 +138,7 @@ sgpk_writer_destroy(writer);
 ```c
 uint32_t    sgpk_format_major(void);   /* 1 */
 uint32_t    sgpk_format_minor(void);   /* 1 */
-const char* sgpk_version_string(void); /* "SGPK 1.2.0" */
+const char* sgpk_version_string(void); /* "SGPK 1.3.0" */
 ```
 
 绑定层建议在初始化时检查 `sgpk_format_major() == 1`。

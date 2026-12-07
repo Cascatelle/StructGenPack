@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace litematicabe::core::sgpk {
+namespace sgpk {
 
 namespace {
 
@@ -198,4 +198,4 @@ bool Reader::parseBlockEntities(std::vector<std::uint8_t> const& raw) {
     return cursor.remaining() == 0;
 }
 
-} // namespace litematicabe::core::sgpk
+} // namespace sgpk

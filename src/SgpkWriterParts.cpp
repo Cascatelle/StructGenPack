@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace litematicabe::core::sgpk::parts {
+namespace sgpk::parts {
 namespace {
 
 using namespace detail;
@@ -109,4 +109,4 @@ bool encodeExtras(std::span<StructureInput const> structures, ExtraSections& out
     return true;
 }
 
-} // namespace litematicabe::core::sgpk::parts
+} // namespace sgpk::parts

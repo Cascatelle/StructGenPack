@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace litematicabe::core::sgpk::detail {
+namespace sgpk::detail {
 
 inline constexpr std::uint8_t kModeUniform   = 0;
 inline constexpr std::uint8_t kModeBitpack   = 1;
@@ -287,4 +287,4 @@ inline bool decodeFlatBody(std::uint8_t const* data, std::size_t size, std::size
     return true;
 }
 
-} // namespace litematicabe::core::sgpk::detail
+} // namespace sgpk::detail

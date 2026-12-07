@@ -32,7 +32,7 @@ node reference/js/sgpk.mjs examples/sample.sgpk
 ## 版本
 
 - 格式版本：`1.1`（header 里的 major/minor）
-- 库版本字符串：`SGPK 1.2.0`（`sgpk_version_string()`）
+- 库版本字符串：`SGPK 1.3.0`（`sgpk_version_string()`）
 
 格式升级保持向后兼容的原则：主版本不同的文件拒绝读取；次版本只做「读取端可忽略」的扩展，
 或在规范里明确标注需要新读取端的模式。

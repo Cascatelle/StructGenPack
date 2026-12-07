@@ -13,7 +13,7 @@
 
 namespace {
 
-namespace sgm = litematicabe::core::sgpk;
+namespace sgm = sgpk;
 
 thread_local std::string gLastLoadError;
 

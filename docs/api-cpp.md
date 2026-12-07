@@ -1,6 +1,6 @@
 # C++ API
 
-公共头：`include/sgpk/SgpkFormat.h`（命名空间 `litematicabe::core::sgpk`）。
+公共头：`include/sgpk/SgpkFormat.h`（命名空间 `sgpk`）。
 只需要标准库与 miniz，不依赖 Minecraft 服务端。
 
 ## 数据结构

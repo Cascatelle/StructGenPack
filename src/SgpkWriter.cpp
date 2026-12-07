@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace litematicabe::core::sgpk {
+namespace sgpk {
 namespace {
 
 using namespace detail;
@@ -391,4 +391,4 @@ FormatError writeSgpk(std::filesystem::path const& path, std::span<StructureInpu
     return error;
 }
 
-} // namespace litematicabe::core::sgpk
+} // namespace sgpk

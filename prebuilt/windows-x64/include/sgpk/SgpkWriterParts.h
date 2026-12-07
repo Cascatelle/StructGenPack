@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-namespace litematicabe::core::sgpk::parts {
+namespace sgpk::parts {
 
 [[nodiscard]] std::int32_t floorDiv16(std::int32_t value);
 
@@ -32,4 +32,4 @@ struct ExtraSections {
 [[nodiscard]] bool encodeExtras(std::span<StructureInput const> structures, ExtraSections& out,
                                 std::string& error);
 
-} // namespace litematicabe::core::sgpk::parts
+} // namespace sgpk::parts

@@ -10,7 +10,7 @@
 
 namespace {
 
-using litematicabe::core::sgpk::Reader;
+using sgpk::Reader;
 
 thread_local std::string gLastError;
 
@@ -182,13 +182,13 @@ int sgpk_block_entity_at(const sgpk_reader* reader, size_t structureIndex, size_
 }
 
 uint32_t sgpk_format_major(void) {
-    return litematicabe::core::sgpk::kVersionMajor;
+    return sgpk::kVersionMajor;
 }
 
 uint32_t sgpk_format_minor(void) {
-    return litematicabe::core::sgpk::kVersionMinor;
+    return sgpk::kVersionMinor;
 }
 
-const char* sgpk_version_string(void) { return "SGPK 1.2.0"; }
+const char* sgpk_version_string(void) { return "SGPK 1.3.0"; }
 
 } // extern "C"

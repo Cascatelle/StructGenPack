@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace litematicabe::core::sgpk {
+namespace sgpk {
 namespace {
 
 using namespace detail;
@@ -318,4 +318,4 @@ FormatError Reader::decode(std::size_t index, std::vector<std::int32_t>& grid) c
     return error;
 }
 
-} // namespace litematicabe::core::sgpk
+} // namespace sgpk
