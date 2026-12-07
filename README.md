@@ -54,24 +54,63 @@ node reference/js/sgpk.mjs conformance
 
 ## C ABI 用法
 
+### 直接读取（一次拿整个结构）
+
 ```c
 #include "sgpk.h"
 
+sgpk_structure_data data;
 const char* error = NULL;
+if (sgpk_load("sample.sgpk", 0, &data, &error) != 0) {
+    /* error */
+}
+/* data.info.size / data.grid（-1 = 默认方块）
+   data.palette[p].name / states、data.liquids、data.block_entities 都可用 */
+sgpk_free_structure(&data);
+```
+
+### 分步读取（随机访问，不整块解码）
+
+```c
 sgpk_reader* reader = sgpk_open("sample.sgpk", &error);
 if (reader == NULL) { /* error */ }
 
-const uint32_t count = sgpk_structure_count(reader);
-for (uint32_t i = 0; i < count; ++i) {
-    sgpk_structure_info info = sgpk_structure(reader, i);
-    int32_t* grid = NULL;
-    if (sgpk_decode(reader, i, &grid) == 0) {
-        /* grid 为 info.size 体积，-1 表示默认方块 */
-        sgpk_free(grid);
-    }
+for (size_t i = 0; i < sgpk_structure_count(reader); ++i) {
+    sgpk_structure_info info;
+    sgpk_structure_at(reader, i, &info);
+
+    sgpk_palette_item item;
+    sgpk_palette_at(reader, i, 0, &item);      /* 0 号是默认方块 */
+    size_t liquidCount = sgpk_liquid_count(reader, i);
+    sgpk_liquid liquid;
+    if (liquidCount > 0) sgpk_liquid_at(reader, i, 0, &liquid);
 }
 sgpk_close(reader);
 ```
+
+### 直接创建（写入器）
+
+```c
+sgpk_structure_input input = {0};
+input.name = "demo";
+input.min[0] = input.min[1] = input.min[2] = 0;
+input.size[0] = 2; input.size[1] = 1; input.size[2] = 2;
+input.palette_count = 2;
+input.palette = palette;        /* palette[0] 必须是默认方块（空气） */
+input.grid = grid;              /* size 体积，-1 = 默认 */
+
+sgpk_writer* writer = sgpk_writer_create("demo.sgpk", &error);
+if (sgpk_writer_add(writer, &input, &error) != 0) { /* error */ }
+if (sgpk_writer_finish(writer, &error) != 0) { /* error */ }
+printf("wrote %llu bytes\n", (unsigned long long)sgpk_writer_bytes(writer));
+sgpk_writer_destroy(writer);
+```
+
+完整签名见 `include/sgpk.h`；`sgpk_writer_add` 会复制调色板字符串、网格、附加层和方块实体字节，调用返回后调用方可以立即释放自己的内存。
+
+## 许可
+
+本项目采用 **MIT License**，见 [LICENSE](LICENSE)。内置的 miniz（raw deflate/inflate/CRC32）为 public domain / Unlicense，见 `prebuilt/windows-x64/THIRD_PARTY_NOTICES.md`。
 
 ## 跨语言一致性
 

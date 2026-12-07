@@ -58,6 +58,74 @@ int    sgpk_palette_at(const sgpk_reader* reader, size_t structure_index, size_t
  * out_grid 必须有 size[0]*size[1]*size[2] 个 int32。 */
 int sgpk_decode_grid(const sgpk_reader* reader, size_t structure_index, int32_t* out_grid);
 
+
+/* ───────────────────────── 附加层 / 方块实体（读取） ───────────────────────── */
+
+typedef struct sgpk_liquid {
+    uint32_t cell;       /* 结构线性下标 */
+    uint32_t palette_id; /* 指向该结构调色板 */
+} sgpk_liquid;
+
+typedef struct sgpk_block_entity {
+    uint64_t       cell;     /* 结构线性下标 */
+    const uint8_t* nbt;      /* 原始 NBT 字节，归 reader 所有 */
+    uint32_t       nbt_size;
+} sgpk_block_entity;
+
+size_t sgpk_liquid_count(const sgpk_reader* reader, size_t structure_index);
+int    sgpk_liquid_at(const sgpk_reader* reader, size_t structure_index, size_t index, sgpk_liquid* out);
+
+size_t sgpk_block_entity_count(const sgpk_reader* reader, size_t structure_index);
+int    sgpk_block_entity_at(const sgpk_reader* reader, size_t structure_index, size_t index,
+                            sgpk_block_entity* out);
+
+/* ───────────────────────── 一次取用整个结构（直接使用） ───────────────────────── */
+
+/* 由 sgpk_load 分配、sgpk_free_structure 释放（包括内部所有字符串/数组）。 */
+typedef struct sgpk_structure_data {
+    sgpk_structure_info  info;
+    uint32_t             palette_count;
+    sgpk_palette_item*   palette;   /* 每项 states 归本结构所有 */
+    int32_t*             grid;      /* info.size 体积，-1 = 默认 */
+    uint32_t             liquid_count;
+    sgpk_liquid*         liquids;
+    uint32_t             block_entity_count;
+    sgpk_block_entity*   block_entities;
+    void*                internal;  /* 不要访问 */
+} sgpk_structure_data;
+
+/* 打开文件并一次性解码指定结构；成功返回 0，*out 由调用方 free。 */
+int  sgpk_load(const char* path, size_t structure_index, sgpk_structure_data* out,
+               const char** out_error);
+void sgpk_free_structure(sgpk_structure_data* data);
+
+/* ───────────────────────── 直接创建 SGPK（写入） ───────────────────────── */
+
+typedef struct sgpk_writer sgpk_writer;
+
+/* 写入一个结构需要的数据；指针内容在 add 时复制，调用返回后即可释放。 */
+typedef struct sgpk_structure_input {
+    const char*       name;          /* UTF-8，可为 NULL */
+    int32_t           min[3];
+    int32_t           size[3];
+    uint32_t          palette_count;
+    const sgpk_palette_item* palette; /* 0 号应为默认方块（空气） */
+    const int32_t*    grid;           /* size 体积；NULL 视为全默认 */
+    uint32_t          liquid_count;
+    const sgpk_liquid* liquids;
+    uint32_t          block_entity_count;
+    const sgpk_block_entity* block_entities; /* nbt 字节会被复制 */
+} sgpk_structure_input;
+
+/* 创建写入器；finish 时写文件。成功返回句柄，失败返回 NULL。 */
+sgpk_writer* sgpk_writer_create(const char* path, const char** out_error);
+int          sgpk_writer_add(sgpk_writer* writer, const sgpk_structure_input* structure,
+                             const char** out_error);
+int          sgpk_writer_finish(sgpk_writer* writer, const char** out_error);
+void         sgpk_writer_destroy(sgpk_writer* writer);
+const char*  sgpk_writer_last_error(const sgpk_writer* writer);
+uint64_t     sgpk_writer_bytes(const sgpk_writer* writer);
+
 /* 版本信息（便于 FFI 绑定自检）。 */
 uint32_t sgpk_format_major(void);
 uint32_t sgpk_format_minor(void);

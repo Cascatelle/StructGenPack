@@ -94,3 +94,45 @@ target("sgpk_convert")
         path.join(plugin_src, "LitematicaBE/core/util/TextEncoding.cpp")
     )
     add_deps("sgpk")
+
+target("sgpk2mcstructure")
+    set_kind("binary")
+    set_languages("c++20")
+    add_cxflags("/utf-8")
+    add_packages("miniz")
+    add_includedirs("include", plugin_src)
+    add_files(
+        "tools/sgpk2mcstructure.cpp",
+        path.join(plugin_src, "LitematicaBE/core/schematic/McstructureWriter.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/schematic/McstructureFile.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/schematic/LitematicFile.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/nbt/NbtTag.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/nbt/NbtWriter.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/util/TextEncoding.cpp")
+    )
+    add_deps("sgpk")
+
+target("mcstructure2sgpk")
+    set_kind("binary")
+    set_languages("c++20")
+    add_cxflags("/utf-8")
+    add_packages("miniz")
+    add_includedirs("include", plugin_src)
+    add_files(
+        "tools/mcstructure2sgpk.cpp",
+        path.join(plugin_src, "LitematicaBE/core/schematic/McstructureFile.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/schematic/LitematicFile.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/nbt/NbtTag.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/nbt/NbtWriter.cpp"),
+        path.join(plugin_src, "LitematicaBE/core/util/TextEncoding.cpp")
+    )
+    add_deps("sgpk")
+
+target("sgpk_abi_write")
+    set_kind("binary")
+    set_languages("c11", "c++20")
+    add_cxflags("/utf-8")
+    add_packages("miniz")
+    add_includedirs("include")
+    add_files("tests/abi_write.c")
+    add_deps("sgpk")

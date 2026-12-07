@@ -149,6 +149,38 @@ int sgpk_decode_grid(const sgpk_reader* reader, size_t structureIndex, int32_t* 
     return 0;
 }
 
+size_t sgpk_liquid_count(const sgpk_reader* reader, size_t structureIndex) {
+    if (reader == nullptr) return 0;
+    return reinterpret_cast<ReaderHandle const*>(reader)->reader.liquidCount(structureIndex);
+}
+
+int sgpk_liquid_at(const sgpk_reader* reader, size_t structureIndex, size_t index, sgpk_liquid* out) {
+    if (reader == nullptr || out == nullptr) return 1;
+    auto const& handle = *reinterpret_cast<ReaderHandle const*>(reader);
+    if (index >= handle.reader.liquidCount(structureIndex)) return 1;
+    auto const entry = handle.reader.liquidAt(structureIndex, index);
+    out->cell       = entry.cell;
+    out->palette_id = entry.paletteId;
+    return 0;
+}
+
+size_t sgpk_block_entity_count(const sgpk_reader* reader, size_t structureIndex) {
+    if (reader == nullptr) return 0;
+    return reinterpret_cast<ReaderHandle const*>(reader)->reader.blockEntityCount(structureIndex);
+}
+
+int sgpk_block_entity_at(const sgpk_reader* reader, size_t structureIndex, size_t index,
+                         sgpk_block_entity* out) {
+    if (reader == nullptr || out == nullptr) return 1;
+    auto const& handle = *reinterpret_cast<ReaderHandle const*>(reader);
+    if (index >= handle.reader.blockEntityCount(structureIndex)) return 1;
+    auto const view = handle.reader.blockEntityAt(structureIndex, index);
+    out->cell     = view.cell;
+    out->nbt      = view.nbt.data();
+    out->nbt_size = static_cast<uint32_t>(view.nbt.size());
+    return 0;
+}
+
 uint32_t sgpk_format_major(void) {
     return litematicabe::core::sgpk::kVersionMajor;
 }
@@ -157,6 +189,6 @@ uint32_t sgpk_format_minor(void) {
     return litematicabe::core::sgpk::kVersionMinor;
 }
 
-const char* sgpk_version_string(void) { return "SGPK 1.0 (LitematicaBE)"; }
+const char* sgpk_version_string(void) { return "SGPK 1.2.0"; }
 
 } // extern "C"
