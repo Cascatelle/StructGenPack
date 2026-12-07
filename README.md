@@ -111,7 +111,12 @@ sgpk_writer_destroy(writer);
 
 ## 许可
 
-本项目采用 **MIT License**，见 [LICENSE](LICENSE)。内置的 miniz（raw deflate/inflate/CRC32）为 public domain / Unlicense，见 `prebuilt/windows-x64/THIRD_PARTY_NOTICES.md`。
+核心库采用 **MIT License**，见 [LICENSE](LICENSE)；按文件划分的完整说明见 [NOTICE](NOTICE)。
+
+- `include/`、`src/`、`reference/`、`conformance/`、预编译库：**MIT**
+- 5 个编译/链接 LitematicaBE（AGPL-3.0）代码的集成/基准文件：**AGPL-3.0-or-later**，文件头有 SPDX 标注，不进入 `sgpk.lib`
+- miniz：public domain / Unlicense，见 `prebuilt/windows-x64/THIRD_PARTY_NOTICES.md`
+- 与 StructGen（LGPL-3.0）的关系：SGPK 不包含、也不链接 StructGen 代码；复用其映射数据/代码时请自行遵守 LGPL-3.0
 
 ## 跨语言一致性
 

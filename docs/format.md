@@ -113,6 +113,7 @@ Header（64 字节）：
 ## 6. 与 StructGen 的关系
 
 - 调色板存 SG 规范状态串，导入 `.litematic`/`.mcstructure` 时直接复用现有读取器与 `PlaceResolve`/`StructGenMap` 的转换结果，不另造一套方块名。
+- 许可边界：本格式规范与参考实现不包含、也不链接 StructGen（LGPL-3.0）代码；插件若复用 StructGen 的映射数据/代码，需自行遵守 LGPL-3.0。
 - 保存时不做 Java→Bedrock 破坏性转换：`SGPK` 是**投影存档**，保留 Java 语义，放置时再按目标版本映射；需要基岩原生数据时仍可导出 `.mcstructure`。
 - SG 的 `blockmap`/`state_families` 版本写入文件头指纹，换版本后快速路径失效但正确性不受影响。
 

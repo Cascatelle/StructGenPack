@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 本文件编译/链接 LitematicaBE（AGPL-3.0）的 .litematic/.mcstructure 实现；
+// SGPK 核心库（src/、include/）为 MIT，见 NOTICE。
 // SGPK 压缩率基准（C++ 权威实现）：对一批极端形状比较 SGPK 与 litematic 口径。
 //
 //   sgpk_bench_shapes.exe

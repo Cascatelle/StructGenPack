@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 本文件编译/链接 LitematicaBE（AGPL-3.0）的 .litematic/.mcstructure 实现；
+// SGPK 核心库（src/、include/）为 MIT，见 NOTICE。
 // 把 Bedrock .mcstructure 转成 .sgpk（SGPK 1.1），供 CALL 导出等工具使用。
 //
 //   mcstructure2sgpk <in.mcstructure> <out.sgpk>
