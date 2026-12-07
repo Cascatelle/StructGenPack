@@ -1,278 +1,260 @@
-# SGPK：单文件多包封存的投影存档格式
+# SGPK 格式规范（1.1）
 
-状态：设计 + Python 参考原型 + C++ 编解码与离线回归（`src/LitematicaBE/core/sgpk/`、`tests/sgpk_roundtrip.cpp`）。尚未接入插件命令与读写路径。
-目标：作为**投影与结构**的原生存档格式，替代 `.litematic`；沿用 StructGen 的方块映射与规范状态串。
+SGPK 是单文件、可随机访问的投影/结构存档格式：一个文件里可以封存多个结构，
+每个结构由若干「包（pack）」组成，结构内部按 16³ 区块记录编码，读端可以只解码需要的部分。
 
-## 1. 目标与非目标
+本规范是唯一权威。参考实现见 `src/`，各语言实现见 `reference/`。
 
-主目标按优先级：
+## 1. 基本约定
 
-1. **性能强于 Litematica**：`.litematic` 的信息熵已接近压缩极限，单纯拼压缩率收益有限；更关键的是写入/读取速度、随机访问和规模能力。
-2. **突破单区域 800 万格上限**：64 位计数，单结构可跨任意多包，读取端透明重组。
-3. **单文件多包**：导出就是一个 `.sgpk` 文件，内部包含 manifest + 序列化后的各个包；写端自动切包，读端可单块定位。
-4. **不弱于 `.litematic` 的体积**：分块局部调色板 + 均匀块/RLE/位打包 + 包级 deflate；重复多的建筑收益最大，噪声数据不承诺更小。
-5. **可校验、可恢复**：每包 CRC，坏包只影响该包并明确报告范围。
+- 所有整数均为**小端**。
+- 浮点不使用；坐标/尺寸为有符号 32 位，格数/计数用无符号 64 位或 varint。
+- `varint`：LEB128 无符号变长整数（与 protobuf 相同，最多 10 字节）。
+- `shortstring`：`u16` 字节长度 + UTF-8 字节。
+- CRC32：zlib 多项式（IEEE），对**压缩后的存储字节**计算。
+- 压缩：raw deflate（RFC 1951，无 zlib 头/尾，windowBits = -15）。
+- 结构线性下标（`cell`）：`x · sizeY · sizeZ + y · sizeZ + z`，`x` 最慢、`z` 最快。
+- 集合顺序：manifest 中的结构顺序即结构下标顺序。
 
-非目标：
-
-- 不追求比专用通用压缩器（zstd/xz）在任意数据上更高；不新增第三方依赖，包级压缩沿用 miniz deflate。
-- 不替代 `.mcstructure` 的基岩原生方块实体导出；两者并存。
-- 不改变现有命令语义与默认配置；新格式先以显式格式词启用。
-
-## 2. 为什么不继续扩 `.litematic`
-
-| 问题 | `.litematic` 现状 | SGPK 做法 |
-|---|---|---|
-| 上限 | 插件侧按体积截断（`maxVolumeLitematic=8000000`），单个 `BlockStates` 长数组随体积线性变大 | 64 位计数；单结构不限格数，写端按包切分 |
-| 性能 | 整区解包 + 逐格回调，大体积慢；没有增量读取 | 16³ 区块索引；写入单遍扫描，读取只解需要的块 |
-| 压缩 | 全局调色板定宽位打包，整区一个 gzip 流 | 16³ 局部调色板，块内变宽；均匀块约 5 字节；包级 deflate |
-| 随机访问 | 需解压整个 NBT 再解包整条长数组 | 区块索引 → 包 → 单块记录，可只读需要部分 |
-| 多结构 | 多 Region 共享一个文件，但体量受单文件写入内存限制 | manifest 显式列出结构、坐标、区块表；天然多结构 |
-| 损坏隔离 | 一处损坏可能整文件不可读 | 每包 CRC；坏包报告其结构/区块范围 |
-| 跨版本 | Java 调色板，靠外部映射表转换 | 调色板存 SG 规范状态串，附注册表指纹与可选快速路径 |
-
-## 3. 文件布局
-
-扩展名 `.sgpk`，magic `SGPK`，小端。
+## 2. 文件布局
 
 ```text
-+0     Header (64B)
-+64    Section Table (40B × N)
-...    Sections（manifest / palette / 每包一段 / 可选：快速路径、方块实体、实体）
+┌─────────────────────────────┐
+│ header（64 B）               │
+├─────────────────────────────┤
+│ section table（40 B × N）    │
+├─────────────────────────────┤
+│ section 数据（各自 deflate） │
+└─────────────────────────────┘
 ```
 
-Header（64 字节）：
+header 的 64 字节：
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| magic | 4s | `SGPK` |
-| major, minor | u16 ×2 | 主版本不兼容，次版本只增不改 |
-| headerSize | u32 | 固定 64，便于将来扩展 |
-| flags | u32 | bit0 有方块实体；bit1 有附加层；bit2 有注册表快速路径 |
-| fileSize | u64 | 用于截断检测 |
-| sectionCount | u32 | 目录项数 |
-| manifestOffset / manifestSize | u64 ×2 | 冗余定位，段表损坏时仍可尝试 |
-| headerCrc | u32 | 前 60 字节 CRC32 |
-| reserved | 8B | 置零 |
+| 偏移 | 大小 | 字段 | 说明 |
+|---:|---:|---|---|
+| 0 | 4 | magic | `SGPK` |
+| 4 | 2 | major | 当前 `1` |
+| 6 | 2 | minor | 当前 `1` |
+| 8 | 4 | headerSize | 固定 64 |
+| 12 | 4 | flags | 保留，0 |
+| 16 | 8 | fileSize | 整个文件字节数 |
+| 24 | 4 | sectionCount | 段表项数 |
+| 28 | 4 | reserved | 0 |
+| 32 | 8 | manifestOffset | manifest 段数据偏移（信息性） |
+| 40 | 8 | manifestSize | manifest 段原始大小（信息性） |
+| 48 | 4 | headerCrc | 前 60 字节（本字段置 0）的 CRC32 |
+| 52 | 4 | reserved | 0 |
+| 56 | 8 | reserved2 | 0 |
 
-段目录项（32 字节）：`type u32, flags u32, offset u64, storedSize u64, rawSize u64, crc32 u32, reserved u32`。
-段类型：`1 manifest`、`2 palette`、`4 pack`、`5 fastpath`、`6 blockEntities`、`7 entities`。
+读取端必须校验 magic、major、headerSize、fileSize == 实际大小、headerCrc；
+其余字段可忽略。
 
-## 4. 数据编码
+## 3. 段表
 
-### 4.1 调色板
+每项 40 字节：
 
-- 全局调色板，条目是 **SG 规范状态串**（Java 名 + 排序后的属性），去重、排序、前缀压缩后整段 deflate。
-- 真实实现里另存 `structgenVersion` 与 `registryFingerprint`；注册表一致时可用快速路径段直接拿运行期 ID，不一致则回落到 SG 转换。
-- 快速路径只是缓存，缺失不影响正确性。
+| 偏移 | 大小 | 字段 |
+|---:|---:|---|
+| 0 | 4 | type |
+| 4 | 4 | flags（0） |
+| 8 | 8 | offset |
+| 16 | 8 | storedSize（压缩后） |
+| 24 | 8 | rawSize（解压后） |
+| 32 | 4 | crc32（对 stored 字节） |
+| 36 | 4 | reserved（0） |
 
-### 4.2 结构 manifest
+段类型：
 
-每个结构记录：名称、最小角 `i32[3]`、尺寸 `i32[3]`、非默认格数 `u64`、区块数 `u32`，然后：
+| type | 名称 | 内容 |
+|---:|---|---|
+| 1 | manifest | 结构目录与区块索引 |
+| 2 | palette | 每个结构的调色板 |
+| 4 | pack | 区块记录/整条记录的字节流，可有多段 |
+| 6 | liquid | 附加层（水/岩浆），可选 |
+| 7 | blockEntity | 方块实体原始 NBT，可选 |
 
-- **存在位图**：按 `cy → cz → cx` 顺序，每区块 1 位。整块结构全满时位图在 deflate 后几乎不占空间；稀疏结构也只需 1 位/区块。
-- **区块定位**：按位图顺序写 `packDelta`（varint）与 `offset`（varint）；同一包内 `offset` 用相对上一块的差值，换包时写绝对偏移。典型约 2–3 字节/区块，不再需要 20 字节固定表项。
+读取端按段表顺序收集 type 4 段作为 pack 0、1、2…；manifest 中的 pack 下标即这个顺序。
+没有 liquid / blockEntity 段时视为对应列表为空。
 
-坐标由位图下标和结构最小角反推，不单独存储。多结构共享同一调色板与包段。
-
-### 4.3 区块记录（16³ 内裁剪，块内顺序 y→z→x）
-
-每条记录开头：`mode u8, dx u8, dy u8, dz u8`；只编码与结构相交的 `dx*dy*dz` 格，薄片不再为 4096 格付费。
-
-| mode | 编码 | 字节量 |
-|---|---|---|
-| 0 | 均匀块：全局调色板下标 | 7B |
-| 1 | 局部调色板（u16 数量 + 全局下标 varint 表）+ 位宽 u8 + 位打包 | 取决于不同状态数 |
-| 2 | 局部调色板 + (run, 局部下标) varint 对 | 适合层状/墙状 |
-| 3 | 列式 RLE：每根 (z,x) 竖列跑长度 | 适合地形柱 |
-| 4 | 包内引用：varint 指回本包较早的相同块记录 | 2–3B |
-| 5 | 整条记录：按结构线性下标位打包整个体积 | 结构级兜底 |
-| 6 | 稀疏列表：只写非默认格的下标与全局 id | ≤16 格且 <1/8 时启用 |
-| 7 | 全局调色板位打包：省掉局部表，保持与 deflate 的匹配 | 局部状态接近全局（≥8 种且过半）时 |
-
-写端先做一次线性扫描；位打包总是生成作为兜底，RLE 只在游程较多时尝试、列式 RLE 只在局部状态数 ≤32 时尝试，避免每块三遍全量开销。全块同值时用 mode 0。
-
-**结构级兜底**：体积 ≤ 200 万格且调色板 ≤1024 项时同时计算「分块」与「整条 mode 5」两种编码，按 deflate 后大小取小；薄片/壳体/高相关数据会落到整条模式，避免区块填充和局部调色板重排带来的膨胀。体积更大且填充虚高时只用整条模式；调色板太大（>1024 项）时整条位宽过高，直接走分块。
-
-**包内去重**：同一包内完全相同的块记录只内联一次，其余写 mode 4 引用。引用指向同包内较早偏移，只跳一跳，读取仍是随机访问；坏包只影响本包。
-
-### 4.4 附加层与方块实体（已实现）
-
-- 段类型 6（附加层）：按结构顺序写 `u32` 条数 + `(varint cellIndex, varint paletteId)`。
-- 段类型 7（方块实体）：按结构顺序写 `u32` 条数 + `(varint cellIndex, varint len, NBT 字节)`。
-- 两段各自 deflate、各自 CRC；没有数据时整段省略，读取端缺段即视为空。
-- 段内不含实体（actor）；投影只需要方块与附加层。
-
-## 5. 多包与自动分包
-
-- 写端顺序产出区块记录，累计未压缩字节达到 `packTarget`（默认 1 MiB）即封包落段；每包生成 CRC 并写入段表。
-- 单结构格数只受 64 位计数限制，与包数无关；8M 上限不再存在。
-- 读端按 manifest 区块表定位包与偏移，可单块解码；包损坏时返回受影响的区块集合，不破坏其余数据。
-- 解压有上限（每包 rawSize 与声明值比对），防止压缩炸弹。
-
-## 6. 与 StructGen 的关系
-
-- 调色板存 SG 规范状态串，导入 `.litematic`/`.mcstructure` 时直接复用现有读取器与 `PlaceResolve`/`StructGenMap` 的转换结果，不另造一套方块名。
-- 许可边界：本格式规范与参考实现不包含、也不链接 StructGen（LGPL-3.0）代码；插件若复用 StructGen 的映射数据/代码，需自行遵守 LGPL-3.0。
-- 保存时不做 Java→Bedrock 破坏性转换：`SGPK` 是**投影存档**，保留 Java 语义，放置时再按目标版本映射；需要基岩原生数据时仍可导出 `.mcstructure`。
-- SG 的 `blockmap`/`state_families` 版本写入文件头指纹，换版本后快速路径失效但正确性不受影响。
-
-## 7. 原型与实测
-
-`tools/sgpk/sgpk.py` 是纯标准库参考实现：编码、解码、逐包 CRC、manifest、多结构、自动分包、包内去重；基准对比同数据的 litematic 口径（全局调色板定宽 + gzip）。
-
-运行：
+## 4. manifest（type 1）
 
 ```text
-cd mods/LitematicaBE-26.60
-python -B tools/sgpk/sgpk.py
+u16 major           // 1
+u16 minor           // 1
+u16 structureCount
+per structure:
+    shortstring name
+    i32 min[3]
+    i32 size[3]
+    u64 cells        // 非默认格数
+    u8  flags        // bit0 = 整条模式
+    u32 chunkCount   // 分块模式下的区块数；整条模式写 0
+    if flags bit0 == 0:
+        u8  bitmap[ceil(gx*gy*gz/8)]
+        refs...
+    else:
+        varint packId
+        varint offset
 ```
 
-2026-12-06 实测（Windows，Python 3.14，deflate level 9）：
-
-| 用例 | 格数 | litematic 口径 | SGPK | 比值 |
-|---|---:|---:|---:|---:|
-| terrain（地形层） | 1,048,576 | 82,231 B | 57,121 B | **1.44×** |
-| build（空心建筑） | 4,194,304 | 6,847 B | 6,984 B | 0.98× |
-| random200（200 状态噪声，熵下限） | 262,144 | 243,528 B | 260,348 B | 0.94× |
-| detail（全局 200 状态、每块仅 6 种） | 1,048,576 | 461,900 B | 290,548 B | **1.59×** |
-| huge8m（8,847,360 格，>800 万上限） | 8,847,360 | 17,344 B | 1,765 B | **9.83×** |
-
-结论：
-
-- 地形、多状态但局部集中的建筑收益明显；`huge8m` 同时证明单结构超过 800 万格可正常往返。
-- 接近纯噪声的数据没有压缩空间，SGPK 不承诺赢过 litematic（两者都接近熵）。
-- 高度重复的空心建筑目前与 litematic 持平；后续可用跨包引用/跨包字典再压。
-- 自检通过：双结构单文件、强制多包、字节翻转触发 CRC 失败、截断被拒绝。
-
-这些数字来自合成数据与插件侧近似口径，不等于实机 `.litematic` 文件对比；接入后应以真实蓝图复测。
-
-### 7.1 C++ 编解码与性能实测
-
-`src/LitematicaBE/core/sgpk/`（`SgpkFormat.h`、`SgpkDetail.h`、`SgpkWriter.cpp`、`SgpkReader.cpp`）复用 miniz 的 raw deflate 与 CRC32，离线回归在 `tests/sgpk_roundtrip.cpp`，构建方式：
+区块网格由 `min`/`size` 推出（`floorDiv16` 向下取整）：
 
 ```text
-cd mods/LitematicaBE-26.60
-XMAKE_STATS=false xmake -P tools/sgpk-check -y
-./build/windows/x64/release/lit_sgpk_check.exe
+ cx0 = floor16(min.x)             cx1 = floor16(min.x + size.x - 1)
+ gy/gz 同理，gx = cx1 - cx0 + 1
 ```
 
-2026-12-06 实测（Windows x64 Release，8,847,360 格合成地形，单结构）：
-
-| 指标 | SGPK | 同数据 `.litematic` |
-|---|---:|---:|
-| 体积 | 1,767 B | 25,064 B |
-| 写入 | 63.4 ms | 74.2 ms（构建） |
-| 读取+解码/遍历 | 19.9 ms | 37.7 ms |
-
-回归共 63 项检查、0 失败，覆盖：
-
-- 小结构双结构单文件，调色板名字/状态/类型逐项保真，逐格一致；
-- 8,847,360 格单结构写入、读回、逐格一致（超过 800 万格上限）；
-- 高熵结构 + 8 KiB 包目标 → **单文件内自动切成多个包**（实测 256 包），读回逐格一致；
-- 字节翻转触发段 CRC 失败、截断文件被拒绝。
-
-体积优势来自合成地形的区块重复（包内去重）；真实建筑以持平到小幅领先为主，性能与规模才是主要收益。
-
-### 7.2 静态库与跨语言绑定
-
-`tools/sgpk-lib/` 把编解码器封装成独立静态库（`sgpk.lib` / `libsgpk.a`），对外只暴露 C ABI（`include/sgpk.h`）：不透明句柄 + POD，不含 C++ 类型，因此 Python ctypes、Rust FFI、Go cgo、JS WASM 都能直接用。
-
-跨语言正确性用同一份夹具验证：`conformance/sample.sgpk`（C++ 写入端生成）+ `expected.json`（结构头、调色板、网格 FNV-1a64）。各语言解析器复现同样的值才算通过。
-
-| 语言 | 方式 | 状态 |
-|---|---|---|
-| C | 静态库 + `sgpk.h` | 已实跑通过 |
-| Python | 纯解析（zlib + crc32） | 已实跑通过 |
-| JavaScript/Node | 纯解析（`node:zlib`） | 已实跑通过 |
-| Rust | FFI 链接 `sgpk.lib` | 已实跑通过 |
-| Go | 纯解析（`compress/flate`） | 源码就绪；本机无 Go 工具链，未实跑 |
-
-实测（2026-12-06）：C ABI 冒烟读取夹具，两个结构各 236 个非默认格，网格 FNV 均为 `0x251709607b4dd9b6`；Python / Node / Rust 三方独立解析得到同一哈希。Go 待 CI 补跑。
-
-静态库同时是插件与外部工具的唯一编解码入口，避免出现「插件一套、脚本一套」两份实现。
-
-### 7.3 压缩率与极端反例（已改进）
-
-此前版本在薄片、空心壳、高相关噪声和极小结构上明显输给 `.litematic`（最差约 0.19×）。本版加入两类修正后，同一批反例全部转为 ≥1.0×：
-
-- **区块裁剪**：块记录带 `dx,dy,dz`，只编码与结构相交的范围。
-- **结构级整条兜底**：体积 ≤200 万格时同时算「分块」与「整条 mode 5」，按 deflate 后大小取小。
-
-实测（`sgpk_bench_shapes.exe`，对比对象是插件真实写入的 `.litematic`，不是估算）：
-
-| 形状 | 格数/填充 | litematic | SGPK | 比值 |
-|---|---|---:|---:|---:|
-| 薄片 `1024×1×1` | 1,024 | 309 B | 283 B | **1.09×** |
-| 细线 `4096×1×1` | 4,096 | 315 B | 285 B | **1.11×** |
-| 单层地板 `256×1×256` | 65,536 | 355 B | 295 B | **1.20×** |
-| 单层墙 `1024×64×1` | 65,536 | 359 B | 299 B | **1.20×** |
-| 空心壳 `64³` | 262,144 / 23,816 | 823 B | 688 B | **1.20×** |
-| 256 状态高相关噪声 `64³` | 262,144 | 42,447 B | 29,752 B | **1.43×** |
-| 8.8M 合成地形（C++） | 8,847,360 | 25,064 B | 1,767 B | **~14×** |
-
-当前最差反例是薄片 1.09×；固定开销（头 + 段表 + manifest 约 250 B）仍让极小结构只能小幅领先。剩余可做的改进：
-
-- **条件性局部调色板**：局部状态数接近全局时直接用全局 id，进一步贴近 deflate 匹配。
-- **稀疏模式**：非默认格列表，填充率 <5% 的壳体还能再压。
-- **更大体积的整条比较**：目前 >200 万格不参与整条比较，靠裁剪与去重兜底。
-
-结论：**在本版可测范围内，SGPK 已不再有比 `.litematic` 更大的形状**，但优势主要来自重复/稀疏/薄片修正，不是普遍的高压缩率。
-
-### 7.4 真实蓝图转换
-
-`tools/sgpk-lib/tests/convert_litematic.cpp`（目标 `sgpk_convert`）把 `.litematic` 逐格转成 `.sgpk` 并回读校验：Java 方块名与属性原样保留（属性按字符串类型），调色板 0 号强制为空气，空中格记 -1。2026-12-06 对插件自带蓝图批量实测：
-
-| 蓝图 | litematic | SGPK | 比值 | 格数 / 填充 |
-|---|---:|---:|---:|---|
-| 雪花宫殿 | 29,715 B | 13,795 B | **2.15×** | 843,030 / 18,183 |
-| 全物品 | 131,711 B | 36,237 B | **3.64×** | 2,255,616 / 84,781 |
-| 高速熔炉组——四十八核 | 4,018 B | 2,116 B | **1.90×** | 4,536 / 1,157 |
-| 选区_1130_1256 | 46,627 B | 34,712 B | **1.34×** | 335,916 / 11,511 |
-| 选区_1129_2230 | 827 B | 717 B | **1.15×** | 4,500 / 74 |
-| piston1 | 537 B | 445 B | **1.21×** | 144 / 54 |
-| test11 | 170,546 B | 163,785 B | **1.04×** | 286,875 / 23,651 |
-
-全部 7 个文件转换后回读逐格一致；`雪花宫殿` 另用 Python 参考解析器独立复核（18,183 格、FNV `0xe6382429f1e06700`）。`test11` 只有 1.04×，说明填充率高、状态分散时优势有限。
-
-### 7.5 真实蓝图性能
-
-`sgpk_bench_real.exe <file.litematic> 30` 在真实蓝图上取 30 次平均（Windows x64 Release；litematic 侧是插件自己的读取/写入实现，不是 Java Litematica 客户端）：
-
-| 蓝图 | 加载（litematic 读+遍历） | 加载（SGPK 打开+解码） | 写入（litematic 构建） | 写入（SGPK） |
-|---|---:|---:|---:|---:|
-| 雪花宫殿（843k 格） | 7.5 ms | **1.9 ms** | 14.6 ms | **10.9 ms** |
-| 全物品（2.26M 格） | 118.0 ms | **4.8 ms** | 43.5 ms | **17.4 ms** |
-| test11（287k 格，18457 色） | 130.4 ms | **11.5 ms** | 172.2 ms | **57.7 ms** |
-| 8.8M 合成地形 | 37.7 ms | **19.9 ms** | 74.2 ms | **63.4 ms** |
-
-- 加载快 4–25 倍：SGPK 只解需要的块并直接填网格，不用解整份 NBT 再逐格回调。
-- 写入快 1.3–3 倍；`test11` 调色板 18457 项、分块表很大，是当前最慢的写入形状（57.7 ms / 287k 格）。
-- 「分块 vs 整条」的取舍用低压缩档估算，实际落盘仍用最高档，避免为决策多付一次最高档 deflate。
-
-已知边界：`.litematic` 的 `TileEntities` 未转换（SGPK 方块实体段属于 P3）；属性类型信息在 `.litematic` 里本来就不存在，统一按 String 保存。
-
-### 7.6 插件读写路径（P3）
-
-隔离服 `20261207-000554-828-runner-41972`（D 盘，独立世界）实测：
+**bitmap** 的第 `bit` 位置 1 表示该区块存在，`bit` 顺序：
 
 ```text
-litab saveat sgpk sgpktest 0 100 0 3 101 3
-→ [扫描] 4 × 2 × 4（32 格）非空气 20 格，调色板 5 项
-→ 已写出 sgpk：472 字节，方块实体 1 个
-→ 回读自检：网格 / 调色板 / 附加层 / 方块实体一致
-
-litab load sgpktest.sgpk 10 100 0
-→ [会话就绪] 20 格 → 层 100~101
+ bit = ((cy - cy0) * gz + (cz - cz0)) * gx + (cx - cx0)
 ```
 
-命令入口复用现有 `/litab saveat <格式>` 与 `/litab load`；`saveat` 的格式词新增 `sgpk`/`sg`。保存门槛沿用 `save.json`（`requireOp` 等），但 `maxVolumeLitematic` 不限制 sgpk（不受 800 万格上限）。`.litematic` / `.mcstructure` 导出保持不变。
+字节内 LSB 优先（`bitmap[bit/8] & (1 << (bit%8))`）。
 
-## 8. 接入计划
+**分块引用**（按 bit 从小到大的顺序逐个写）：
 
-1. **P1 规范与原型**（本文件）：可编码/解码、对比基准、损坏检测。
-2. **P2 C++ 编解码器**（已完成）：`core/sgpk/{SgpkWriter,SgpkReader}`，复用 miniz；离线回归 `tools/sgpk-check` 含 >800 万格、多结构与损坏检测。
-3. **P3 插件接入**（已完成）：`/litab saveat sgpk` 写 `.sgpk`（含附加层与方块实体，回读自检）、`/litab load x.sgpk` 铺投影；`save.json` 的 `maxVolumeLitematic` 限制对 sgpk 不生效（不受 800 万格限制）。
-4. **P4 兼容与迁移**：导入旧格式→SGPK 的转换命令；投影预览按需读取可见层；文档与回归记录。
+```text
+varint packDelta
+varint offsetField
+```
 
-验收：逐格往返一致（含附加层）、单结构 >800 万格、坏包可定位、写入与读取不慢于同数据 `.litematic`、现有命令与默认值不变。
+读端维护 `previousPack` / `previousOffset`（结构开始时均为 0）：
+
+- `packDelta == 0`：`pack = previousPack`，`offset = previousOffset + offsetField`
+- `packDelta != 0`：`pack = previousPack + packDelta`，`offset = offsetField`（包内绝对偏移）
+
+**整条模式**（flags bit0 = 1）：`packId` 是绝对 pack 下标，`offset` 是包内绝对偏移，
+指向一条 mode 5 记录。
+
+manifest 的 `chunkCount` 必须等于 bitmap 中置 1 的数量（整条模式为 0）。
+
+## 5. palette（type 2）
+
+按结构顺序，每个结构：
+
+```text
+u32 itemCount
+per item:
+    varint commonPrefixLen
+    varint suffixLen
+    u8 suffix[suffixLen]      // 与前一条序列化结果的公共前缀之后的字节
+```
+
+条目序列化内容（即 suffix 所指的完整字节）：
+
+```text
+shortstring blockName
+u16 stateCount
+per state:
+    shortstring key
+    u8 type          // 1=Byte 3=Int 8=String（沿用 NBT 类型号）
+    shortstring value
+```
+
+0 号调色板项必须是默认方块（通常是 `minecraft:air`），网格中的 `-1` 读回时映射到它。
+单结构调色板项数上限 65535。
+
+## 6. 区块记录（pack 内）
+
+每条记录头：
+
+```text
+u8 mode
+u8 dx
+u8 dy
+u8 dz
+```
+
+`dx,dy,dz` 是该记录与结构相交的裁剪尺寸（1..16），只编码 `dx*dy*dz` 格；
+格内顺序为 `(y*dz + z)*dx + x`（y 最慢、x 最快）。
+
+| mode | 名称 | 负载 |
+|---:|---|---|
+| 0 | 均匀 | `u32 globalPaletteId` |
+| 1 | 局部调色板位打包 | `u16 count`, `varint globalId[count]`, `u8 width`, 位打包 |
+| 2 | 线性 RLE | `(varint run, varint localIndex)*` |
+| 3 | 列式 RLE | 按 `z`、`x` 遍历，每列 `(varint run, varint localIndex)` 覆盖 y |
+| 4 | 包内引用 | `varint offset`（指向本包内较早的一条内联记录） |
+| 6 | 稀疏列表 | `u16 count`, `(varint cellIndex, varint globalId)*` |
+| 7 | 全局调色板位打包 | `u8 width`, 位打包 |
+
+位打包（mode 1/5/7）均为 LSB 优先：从低位开始取 `width` 位，取满 8 位写一个字节。
+
+mode 1 的 `width = ceil(log2(count))`；mode 7 的 `width = ceil(log2(调色板项数))`。
+
+## 7. 整条记录（mode 5）
+
+结构级兜底：不切区块，把整个体积按线性顺序位打包。
+
+```text
+u8 mode = 5
+u8 width = ceil(log2(调色板项数))
+位打包 bytes        // 共 size.x*size.y*size.z 个值
+```
+
+值 0 表示默认方块；其余是全局调色板下标。
+
+## 8. pack 与分块
+
+- 每个 pack 是一段连续字节，里面按 manifest 的 bit 顺序依次排列区块记录。
+- 写端按未压缩累计字节达到 `packTarget`（默认 1 MiB）时切新包；切包时机不影响读端。
+- 同一结构可以跨多个 pack；不同结构也可以共用一个 pack。
+- mode 4 引用只能指向**同一个 pack 内较早**的记录。
+
+## 9. 附加层（type 6）与方块实体（type 7）
+
+两个段都按结构顺序；没有数据的结构写计数 0。
+
+附加层：
+
+```text
+u32 count
+per entry:
+    varint cell
+    varint paletteId
+```
+
+方块实体：
+
+```text
+u32 count
+per entry:
+    varint cell
+    varint nbtLen
+    u8 nbt[nbtLen]
+```
+
+`cell` 越界或 `paletteId` 超出调色板视为文件损坏。
+
+## 10. 写端策略（非强制）
+
+规范只约束字节格式，不强制编码选择。当前 C++/参考实现的选择：
+
+- 结构体积 ≤ 200 万格且调色板 ≤ 1024 项时，同时计算「分块」与「整条」，按 deflate 后大小取小；
+  体积更大时用整条原始大小做代理估算，避免为必输候选付出压缩成本。
+- 调色板 > 1024 项时不做整条比较（单格位宽过高）。
+- 区块内位打包总是生成；RLE/列式 RLE/稀疏/全局位打包按启发式尝试，取最小者。
+- 包内完全相同的记录用 mode 4 引用去重。
+
+读端不得依赖以上选择，只能按记录头解释。
+
+## 11. 规模与限制
+
+| 项 | 限制 |
+|---|---|
+| 单文件结构数 | `u16`（manifest） |
+| 单结构体积 | 受 64 位计数限制；实际受内存约束 |
+| 单结构调色板 | 65535 项 |
+| 区块尺寸 | 1..16（按结构边界裁剪） |
+| 位打包 width | 1..16 |
+| 压缩 bomb 防护 | 段 rawSize 与解压结果比对 |
+
+## 12. 版本历史
+
+- **1.0**：header/段表/manifest/调色板/均匀-位打包-RLE-列式 RLE/包内引用/多包。
+- **1.1**：区块记录带裁剪尺寸 `dx,dy,dz`；结构级整条模式（mode 5）；稀疏（6）与全局位打包（7）；
+  附加层段（6）与方块实体段（7）。
+
+同一次版本内新增的段/模式都设计为「旧读取端可以拒绝、新读取端可以忽略缺失」；
+主版本变化才会改变已有结构的语义。

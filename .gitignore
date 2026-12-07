@@ -2,4 +2,4 @@ build/
 .xmake/
 __pycache__/
 *.pyc
-conformance/rt_*.sgpk
+rt_*.sgpk

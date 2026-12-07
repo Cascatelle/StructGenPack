@@ -24,15 +24,17 @@ func main() {
 		}
 		return
 	}
-	root := "tools/sgpk-lib/conformance"
+	raw := "examples/sample.sgpk"
 	if len(os.Args) > 1 {
-		root = os.Args[1]
+		raw = os.Args[1]
 	}
-	expectedRaw, err := os.ReadFile(filepath.Join(root, "expected.json"))
-	if err != nil {
-		fmt.Printf("[FAIL] %v\n", err)
-		os.Exit(1)
+	sample := raw
+	expectedPath := ""
+	if st, statErr := os.Stat(raw); statErr == nil && st.IsDir() {
+		sample = filepath.Join(raw, "sample.sgpk")
+		expectedPath = filepath.Join(raw, "expected.json")
 	}
+
 	var expected struct {
 		Structures []struct {
 			Name        string        `json:"name"`
@@ -43,24 +45,40 @@ func main() {
 			GridFNV1a64 string        `json:"grid_fnv1a64"`
 		} `json:"structures"`
 	}
-	if err := json.Unmarshal(expectedRaw, &expected); err != nil {
-		fmt.Printf("[FAIL] %v\n", err)
-		os.Exit(1)
+	haveExpected := false
+	if expectedPath != "" {
+		if expectedRaw, readErr := os.ReadFile(expectedPath); readErr == nil {
+			if jsonErr := json.Unmarshal(expectedRaw, &expected); jsonErr == nil {
+				haveExpected = true
+			}
+		}
 	}
 
-	reader, err := Open(filepath.Join(root, "sample.sgpk"))
+	reader, err := Open(sample)
 	if err != nil {
 		fmt.Printf("[FAIL] open: %v\n", err)
 		os.Exit(1)
 	}
 	failures := 0
-	for index, want := range expected.Structures {
-		if index >= len(reader.structs) {
-			fmt.Printf("[FAIL] missing structure %d\n", index)
+	for index, actual := range reader.structs {
+		grid, err := reader.DecodeGrid(index)
+		if err != nil {
+			fmt.Printf("[FAIL] decode %d: %v\n", index, err)
 			failures++
 			continue
 		}
-		actual := reader.structs[index]
+		hash := fnvGrid(grid)
+		if !haveExpected {
+			fmt.Printf("[ok] %s: %dx%dx%d, palette=%d, fnv=%#x\n", actual.Name, actual.Size[0], actual.Size[1],
+				actual.Size[2], len(reader.palettes[index]), hash)
+			continue
+		}
+		if index >= len(expected.Structures) {
+			fmt.Printf("[FAIL] missing expected %d\n", index)
+			failures++
+			continue
+		}
+		want := expected.Structures[index]
 		if actual.Name != want.Name || actual.Cells != want.Cells {
 			fmt.Printf("[FAIL] structure %d header\n", index)
 			failures++
@@ -69,13 +87,6 @@ func main() {
 			fmt.Printf("[FAIL] structure %d palette count\n", index)
 			failures++
 		}
-		grid, err := reader.DecodeGrid(index)
-		if err != nil {
-			fmt.Printf("[FAIL] decode %d: %v\n", index, err)
-			failures++
-			continue
-		}
-		hash := fnvGrid(grid)
 		var parsed uint64
 		fmt.Sscanf(want.GridFNV1a64, "0x%x", &parsed)
 		if hash != parsed {

@@ -304,22 +304,31 @@ fn roundtrip(reader: *mut c_void, out_path: &str) -> usize {
 }
 
 fn main() {
-    let root = std::env::args().nth(1).unwrap_or_else(|| "conformance".into());
-    let sample = format!("{root}/sample.sgpk");
-    let sample_c = CString::new(sample.clone()).unwrap();
+    let raw = std::env::args().nth(1).unwrap_or_else(|| "examples/sample.sgpk".into());
+    let path = std::path::Path::new(&raw);
+    let (sample, expected_path) = if path.is_dir() {
+        (path.join("sample.sgpk"), Some(path.join("expected.txt")))
+    } else {
+        (path.to_path_buf(), None)
+    };
+    let sample_c = CString::new(sample.to_string_lossy().to_string()).unwrap();
 
-    let expected: Vec<(String, u64)> = std::fs::read_to_string(format!("{root}/expected.txt"))
-        .expect("read expected.txt")
-        .lines()
-        .filter_map(|line| {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            if parts.len() < 6 {
-                return None;
-            }
-            let hash = u64::from_str_radix(parts[5].trim_start_matches("0x"), 16).ok()?;
-            Some((parts[0].to_string(), hash))
+    let expected: Vec<(String, u64)> = expected_path
+        .filter(|candidate| candidate.exists())
+        .and_then(|candidate| std::fs::read_to_string(candidate).ok())
+        .map(|text| {
+            text.lines()
+                .filter_map(|line| {
+                    let parts: Vec<&str> = line.split_whitespace().collect();
+                    if parts.len() < 6 {
+                        return None;
+                    }
+                    let hash = u64::from_str_radix(parts[5].trim_start_matches("0x"), 16).ok()?;
+                    Some((parts[0].to_string(), hash))
+                })
+                .collect()
         })
-        .collect();
+        .unwrap_or_default();
 
     let mut error: *const c_char = std::ptr::null();
     let reader = unsafe { sgpk_open(sample_c.as_ptr(), &mut error) };
@@ -348,18 +357,22 @@ fn main() {
             continue;
         }
         let hash = fnv_grid(&grid);
-        match expected.get(index) {
-            Some((want_name, want_hash)) if want_name == &name && *want_hash == hash => {
-                println!("  [ok] {name}: {} cells, grid hash {hash:#018x}", grid.len());
-            }
-            _ => {
-                eprintln!("[FAIL] {name}: hash {hash:#018x}");
-                failures += 1;
+        if expected.is_empty() {
+            println!("  [ok] {name}: {} cells, grid hash {hash:#018x}", grid.len());
+        } else {
+            match expected.get(index) {
+                Some((want_name, want_hash)) if want_name == &name && *want_hash == hash => {
+                    println!("  [ok] {name}: {} cells, grid hash {hash:#018x}", grid.len());
+                }
+                _ => {
+                    eprintln!("[FAIL] {name}: hash {hash:#018x}");
+                    failures += 1;
+                }
             }
         }
     }
 
-    let out_path = std::env::args().nth(2).unwrap_or_else(|| format!("{root}/rt_rust.sgpk"));
+    let out_path = std::env::args().nth(2).unwrap_or_else(|| "rt_rust.sgpk".into());
     failures += roundtrip(reader, &out_path);
     unsafe { sgpk_close(reader) };
     if failures == 0 {

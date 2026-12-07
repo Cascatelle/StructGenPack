@@ -320,27 +320,46 @@ function fnvGrid(grid) {
 }
 
 function main() {
-  const root = process.argv[2] ?? "tools/sgpk-lib/conformance";
-  const expected = JSON.parse(fs.readFileSync(path.join(root, "expected.json"), "utf8"));
-  const reader = new Reader(path.join(root, "sample.sgpk"));
+  const raw = process.argv[2] ?? "examples/sample.sgpk";
+  let target = raw;
+  let expectedPath = null;
+  try {
+    if (fs.statSync(raw).isDirectory()) {
+      target = path.join(raw, "sample.sgpk");
+      expectedPath = path.join(raw, "expected.json");
+    }
+  } catch (e) {
+    console.log(`[FAIL] ${e.message}`);
+    process.exit(1);
+  }
+  const reader = new Reader(target);
   let failures = 0;
+  let expected = null;
+  if (expectedPath && fs.existsSync(expectedPath)) {
+    expected = JSON.parse(fs.readFileSync(expectedPath, "utf8"));
+  }
   reader.structures.forEach((actual, index) => {
-    const want = expected.structures[index];
-    if (!want) { console.log(`[FAIL] missing expected ${index}`); failures++; return; }
-    for (const key of ["name", "cells"]) if (actual[key] !== want[key]) { console.log(`[FAIL] ${key}`); failures++; }
-    for (const key of ["min", "size"]) if (JSON.stringify(actual[key]) !== JSON.stringify(want[key])) { console.log(`[FAIL] ${key}`); failures++; }
-    const palette = reader.palettes[index];
-    if (palette.length !== want.palette.length) { console.log("[FAIL] palette count"); failures++; }
-    palette.forEach((item, p) => {
-      const w = want.palette[p];
-      if (!w || item.name !== w.name) { console.log("[FAIL] palette name"); failures++; return; }
-      const norm = item.states.map((s) => `${s.key}=${s.value}:${s.type}`).join(",");
-      const wantNorm = w.states.map((s) => `${s.key}=${s.value}:${s.type}`).join(",");
-      if (norm !== wantNorm) { console.log("[FAIL] palette states"); failures++; }
-    });
-    const hash = fnvGrid(reader.decodeGrid(index));
-    if (hash !== want.grid_fnv1a64) { console.log(`[FAIL] grid hash ${hash} != ${want.grid_fnv1a64}`); failures++; }
-    else console.log(`[ok] ${actual.name}: grid hash matches`);
+    const want = expected ? expected.structures[index] : null;
+    if (want) {
+      if (!want) { console.log(`[FAIL] missing expected ${index}`); failures++; return; }
+      for (const key of ["name", "cells"]) if (actual[key] !== want[key]) { console.log(`[FAIL] ${key}`); failures++; }
+      for (const key of ["min", "size"]) if (JSON.stringify(actual[key]) !== JSON.stringify(want[key])) { console.log(`[FAIL] ${key}`); failures++; }
+      const palette = reader.palettes[index];
+      if (palette.length !== want.palette.length) { console.log("[FAIL] palette count"); failures++; }
+      palette.forEach((item, p) => {
+        const w = want.palette[p];
+        if (!w || item.name !== w.name) { console.log("[FAIL] palette name"); failures++; return; }
+        const norm = item.states.map((s) => `${s.key}=${s.value}:${s.type}`).join(",");
+        const wantNorm = w.states.map((s) => `${s.key}=${s.value}:${s.type}`).join(",");
+        if (norm !== wantNorm) { console.log("[FAIL] palette states"); failures++; }
+      });
+      const hash = fnvGrid(reader.decodeGrid(index));
+      if (hash !== want.grid_fnv1a64) { console.log(`[FAIL] grid hash ${hash} != ${want.grid_fnv1a64}`); failures++; }
+      else console.log(`[ok] ${actual.name}: grid hash matches`);
+    } else {
+      const hash = fnvGrid(reader.decodeGrid(index));
+      console.log(`[ok] ${actual.name}: ${actual.size.join("x")}, palette=${reader.palettes[index].length}, fnv=${hash}`);
+    }
   });
   console.log(failures === 0 ? "[ok] JS reference reader passed" : `[FAIL] ${failures} checks failed`);
   process.exit(failures === 0 ? 0 : 1);

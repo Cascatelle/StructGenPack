@@ -1,153 +1,77 @@
 # StructGenPack（SGPK）
 
-SGPK 是投影/结构存档的二进制格式：单文件多包封存、可流式随机访问、单结构不受 800 万格限制。
-本仓库是格式的**权威实现**（C++20 + miniz）、静态库、跨语言参考解析器与工具链。
+SGPK 是一种面向 **Minecraft 投影与结构** 的单文件存档格式：多包封存、可随机访问、
+单结构不受 800 万格限制；同时提供一个不依赖 Minecraft 服务端的 C++ 静态库与稳定 C ABI，
+让 C / C++ / Python / JavaScript / Rust / Go 都能读写同一种 `.sgpk` 文件。
 
-格式规范：[docs/format.md](docs/format.md)。
+本项目是 **独立库**：不依赖 LitematicaBE、StructGen 或任何 Minecraft 服务端组件，
+采用 **MIT License**，格式规范与实现都是本项目自己的。
 
-## 目录
+## 30 秒示例
 
-```text
-StructGenPack/
-├── include/sgpk.h            # 稳定 C ABI（Python ctypes / Rust FFI / Go cgo / JS WASM 都用它）
-├── src/
-│   ├── SgpkFormat.h          # 公共 C++ 类型（StructureInput / Reader / PaletteItem …）
-│   ├── SgpkChunk.h           # 区块记录与整条记录编码（模式 0–7）
-│   ├── SgpkDetail.h          # varint / deflate / CRC32 / packBits 原语
-│   ├── SgpkWriter.cpp        # 写入端（分包、包内去重、分块/整条取舍）
-│   ├── SgpkWriterParts.*     # 调色板/附加层/方块实体段编码
-│   ├── SgpkReader.cpp        # 读取端（manifest、随机访问解码）
-│   ├── SgpkReaderParse.cpp   # manifest / 调色板 / 附加层 / 方块实体解析
-│   ├── sgpk_c.cpp            # C ABI 读取实现
-│   └── sgpk_write_c.cpp      # C ABI 写入器 + 一次性读取
-├── tests/                    # make_fixture / abi_smoke / abi_write / bench_shapes / bench_real / convert_litematic
-├── conformance/              # sample.sgpk + expected.json + expected.txt
-├── reference/                # Python / JS / Rust / Go 参考读写实现
-├── tools/                    # sgpk_verify / sgpk2mcstructure / mcstructure2sgpk / check_writers.py
-└── docs/format.md            # 格式规范
-```
-
-## 构建与测试
-
-```powershell
-cd mods/StructGenPack
-XMAKE_STATS=false xmake -y
-./build/windows/x64/release/sgpk_make_fixture.exe conformance
-./build/windows/x64/release/sgpk_abi_smoke.exe conformance
-
-python -B reference/python/sgpk_reader.py conformance
-node reference/js/sgpk.mjs conformance
-```
-
-产物 `build/windows/x64/release/sgpk.lib`：静态库（依赖 xmake 的 miniz 包）。
-
-## 预编译库
-
-`prebuilt/windows-x64/` 提供 **v1.1.0 自包含静态库**（已合并 miniz，Windows x64 / MSVC ABI / **/MD**），
-含头文件、`SHA256SUMS` 与链接说明，见 [prebuilt/windows-x64/README.md](prebuilt/windows-x64/README.md)。
-
-真实蓝图工具（`sgpk_convert`、`sgpk_bench_real`）需要同级的 `../LitematicaBE-26.60` 提供 `.litematic` 读写：
-
-```powershell
-./build/windows/x64/release/sgpk_convert.exe ../LitematicaBE-26.60/../LitematicaBE_PistonAB/schematics/雪花宫殿.litematic out.sgpk
-./build/windows/x64/release/sgpk_bench_real.exe ../LitematicaBE_PistonAB/schematics/雪花宫殿.litematic 30
-```
-
-## C ABI 用法
-
-### 直接读取（一次拿整个结构）
-
-```c
-#include "sgpk.h"
-
-sgpk_structure_data data;
-const char* error = NULL;
-if (sgpk_load("sample.sgpk", 0, &data, &error) != 0) {
-    /* error */
-}
-/* data.info.size / data.grid（-1 = 默认方块）
-   data.palette[p].name / states、data.liquids、data.block_entities 都可用 */
-sgpk_free_structure(&data);
-```
-
-### 分步读取（随机访问，不整块解码）
-
-```c
-sgpk_reader* reader = sgpk_open("sample.sgpk", &error);
-if (reader == NULL) { /* error */ }
-
-for (size_t i = 0; i < sgpk_structure_count(reader); ++i) {
-    sgpk_structure_info info;
-    sgpk_structure_at(reader, i, &info);
-
-    sgpk_palette_item item;
-    sgpk_palette_at(reader, i, 0, &item);      /* 0 号是默认方块 */
-    size_t liquidCount = sgpk_liquid_count(reader, i);
-    sgpk_liquid liquid;
-    if (liquidCount > 0) sgpk_liquid_at(reader, i, 0, &liquid);
-}
-sgpk_close(reader);
-```
-
-### 直接创建（写入器）
+写入一个 `.sgpk`（C ABI，完整示例见 [C ABI 参考](docs/api-c.md)）：
 
 ```c
 sgpk_structure_input input = {0};
 input.name = "demo";
-input.min[0] = input.min[1] = input.min[2] = 0;
 input.size[0] = 2; input.size[1] = 1; input.size[2] = 2;
 input.palette_count = 2;
-input.palette = palette;        /* palette[0] 必须是默认方块（空气） */
-input.grid = grid;              /* size 体积，-1 = 默认 */
+input.palette = palette;   /* palette[0] 必须是默认方块（空气） */
+input.grid = grid;         /* x·sizeY·sizeZ + y·sizeZ + z，-1 = 默认 */
 
+const char* error = NULL;
 sgpk_writer* writer = sgpk_writer_create("demo.sgpk", &error);
-if (sgpk_writer_add(writer, &input, &error) != 0) { /* error */ }
-if (sgpk_writer_finish(writer, &error) != 0) { /* error */ }
-printf("wrote %llu bytes\n", (unsigned long long)sgpk_writer_bytes(writer));
+sgpk_writer_add(writer, &input, &error);
+sgpk_writer_finish(writer, &error);
 sgpk_writer_destroy(writer);
 ```
 
-完整签名见 `include/sgpk.h`；`sgpk_writer_add` 会复制调色板字符串、网格、附加层和方块实体字节，调用返回后调用方可以立即释放自己的内存。
+读取（一次拿整个结构；也可以分步随机访问）：
+
+```c
+sgpk_structure_data data;
+if (sgpk_load("demo.sgpk", 0, &data, &error) == 0) {
+    /* data.info / data.palette / data.grid / data.liquids / data.block_entities */
+    sgpk_free_structure(&data);
+}
+```
+
+## 组成
+
+| 部分 | 内容 |
+|---|---|
+| 格式规范 | [docs/format.md](docs/format.md)：文件布局、manifest、调色板、区块记录、包与段 |
+| C++ 库 | `include/sgpk/` + `src/`（C++20，仅依赖标准库与 miniz） |
+| C ABI | `include/sgpk.h`：读取、写入、一次性读取、附加层/方块实体 |
+| 多语言 | `reference/`：Python / JavaScript / Rust / Go 的参考读写实现 |
+| 预编译库 | `prebuilt/windows-x64/`：自包含 `sgpk.lib` + 头文件 + 校验和 |
+
+## 从这里开始
+
+- [构建与预编译库](docs/build.md)：xmake 构建、CMake/MSVC 链接、预编译包用法
+- [格式规范](docs/format.md)：想自己实现解析器或检查文件时读这个
+- [C ABI 参考](docs/api-c.md)：所有函数、所有权规则与错误处理
+- [C++ API](docs/api-cpp.md)：`writeSgpk` / `Reader` / 数据结构
+- [多语言绑定](docs/bindings.md)：Python / JS / Rust / Go 的读写示例
+
+## 本站内容
+
+- **指南**：[构建](docs/build.md) · [多语言绑定](docs/bindings.md)
+- **参考**：[格式规范](docs/format.md) · [C ABI](docs/api-c.md) · [C++ API](docs/api-cpp.md)
+- **示例**：[examples/sample.sgpk](examples/sample.sgpk)（两个结构，含偏移结构）
+- **文档索引**：[docs/README.md](docs/README.md)
+
+## 设计要点
+
+- **单文件多包**：写入端按未压缩字节数自动切包（默认 1 MiB），每包独立 CRC；读取端按 manifest 定位到包与偏移，可只解码需要的区块。
+- **分块 + 结构级兜底**：默认 16³ 区块记录（带裁剪尺寸 `dx,dy,dz`，支持均匀 / 位打包 / RLE / 列式 RLE / 稀疏 / 全局调色板等模式）；结构较小时也会比较「整条位打包」，按压缩后大小取小。
+- **规模**：单结构格数只受 64 位计数限制，不再有 800 万格上限。
+- **压缩率是数据相关的**：重复 / 稀疏 / 薄片数据通常优于 `.litematic`，高熵数据最多持平；库不对此作绝对承诺。
+- **跨语言一致性**：格式细节只写在规范里；`reference/` 下各语言实现与 C++ 写入端可互相读写，示例文件见 `examples/`。
 
 ## 许可
 
-核心库采用 **MIT License**，见 [LICENSE](LICENSE)；按文件划分的完整说明见 [NOTICE](NOTICE)。
+MIT License，见 [LICENSE](LICENSE)。内置的 miniz（raw deflate / inflate / CRC32）为 public domain / Unlicense，
+见 [prebuilt/windows-x64/THIRD_PARTY_NOTICES.md](prebuilt/windows-x64/THIRD_PARTY_NOTICES.md)。
 
-- `include/`、`src/`、`reference/`、`conformance/`、预编译库：**MIT**
-- 5 个编译/链接 LitematicaBE（AGPL-3.0）代码的集成/基准文件：**AGPL-3.0-or-later**，文件头有 SPDX 标注，不进入 `sgpk.lib`
-- miniz：public domain / Unlicense，见 `prebuilt/windows-x64/THIRD_PARTY_NOTICES.md`
-- 与 StructGen（LGPL-3.0）的关系：SGPK 不包含、也不链接 StructGen 代码；复用其映射数据/代码时请自行遵守 LGPL-3.0
-
-## 跨语言一致性
-
-格式当前为 **1.1**：区块记录带裁剪尺寸 `dx,dy,dz`；结构可选用整条位打包（flags bit0）；区块模式含稀疏列表（6）与全局调色板位打包（7）；附加层与方块实体为独立段。
-
-`conformance/sample.sgpk` 由 C++ 写入端生成；`expected.json` / `expected.txt` 记录每个结构的名字、范围、非默认格数、调色板（含状态类型）和网格 FNV-1a64。任何语言的解析器只要复现同样的值即视为通过。
-
-| 语言 | 读取 | 创建（写入） | 方式 |
-|---|---|---|---|
-| C | 已实跑 | 已实跑 | 静态库 + `sgpk.h`（`sgpk_reader` / `sgpk_writer` / `sgpk_load`） |
-| C++ | 已实跑 | 已实跑 | `sgpk::Reader` / `sgpk::writeSgpk` |
-| Python | 已实跑 | 已实跑 | 纯标准库（zlib + crc32） |
-| JavaScript/Node | 已实跑 | 已实跑 | `node:zlib` |
-| Rust | 已实跑 | 已实跑 | FFI 链接 `sgpk.lib` |
-| Go | 源码就绪 | 源码就绪 | 纯标准库（`compress/flate`）；本机无 Go 工具链，未实跑 |
-
-### 跨语言写入自检
-
-三种可跑语言（Python / JS / Rust）都会读 `conformance/sample.sgpk` 再写回一份，由 C++ `sgpk_verify` 比对语义：
-
-```powershell
-XMAKE_STATS=false xmake -y
-SGPK_RUST_BIN=build/writers/sgpk_ffi.exe python -B tools/check_writers.py
-```
-
-输出应包含 `3 language writer(s) passed`，即三种语言写出的文件与 C++ 写入端逐结构一致（名字/尺寸/调色板/附加层/方块实体/网格哈希）。
-
-## 设计边界
-
-- 单结构格数只受 64 位计数限制；写端按 `packTarget`（默认 1 MiB）自动分包，每包独立 CRC。
-- 压缩率数据依赖：重复/稀疏/薄片占优，高熵数据最多持平；反例基准见 `tests/bench_shapes.cpp`。
-- 读取端只做结构与附加层/方块实体解码，不解释 NBT 语义；方块实体内容由调用方决定。
-- 写入端与读取端共享 `SgpkChunk.h` 的编码约定，任何模式变更必须同时更新 `reference/` 下的读写实现。
-- 参考写入器只保证格式正确与语义一致，不追求与 C++ 写入端相同的压缩率（C++ 端有包内去重、局部调色板与整条取舍）。
+本项目不包含、也不链接 StructGen（LGPL-3.0）或 LitematicaBE（AGPL-3.0）的代码。

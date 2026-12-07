@@ -1,0 +1,38 @@
+# SGPK 文档
+
+SGPK 是面向 Minecraft 投影与结构的单文件存档格式，本目录是它的规范与 API 文档。
+
+## 阅读路线
+
+| 你想做的事 | 先读 |
+|---|---|
+| 只是用库读写 `.sgpk` | [构建](build.md) → [C ABI](api-c.md) 或 [C++ API](api-cpp.md) |
+| 用 Python / JS / Rust / Go | [多语言绑定](bindings.md) |
+| 自己实现一个解析器 / 做格式检查 | [格式规范](format.md) |
+| 看文件里各段长什么样 | [格式规范](format.md) 的「文件布局」「段」章节 |
+
+## 页面
+
+- [构建与预编译库](build.md)：从源码构建、链接预编译库、运行时要求
+- [格式规范](format.md)：header、段表、manifest、调色板、区块记录、整条记录、附加层与方块实体
+- [C ABI 参考](api-c.md)：`sgpk_open` / `sgpk_load` / `sgpk_writer_*` 等全部函数
+- [C++ API](api-cpp.md)：`writeSgpk`、`Reader`、`StructureInput` 等类型
+- [多语言绑定](bindings.md)：Python / JavaScript / Rust / Go 参考实现
+
+## 示例文件
+
+`examples/sample.sgpk` 由 C++ 写入端生成，包含两个结构（`small` 与带偏移的 `offset`），
+调色板 4 项。可以用任意语言的参考实现读取：
+
+```powershell
+python -B reference/python/sgpk_reader.py examples/sample.sgpk
+node reference/js/sgpk.mjs examples/sample.sgpk
+```
+
+## 版本
+
+- 格式版本：`1.1`（header 里的 major/minor）
+- 库版本字符串：`SGPK 1.2.0`（`sgpk_version_string()`）
+
+格式升级保持向后兼容的原则：主版本不同的文件拒绝读取；次版本只做「读取端可忽略」的扩展，
+或在规范里明确标注需要新读取端的模式。

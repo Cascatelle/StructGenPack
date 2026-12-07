@@ -308,39 +308,53 @@ def fnv_grid(grid: list[int]) -> int:
     return value
 
 
+def _resolve_target(raw: str) -> Path:
+    path = Path(raw)
+    return path / "sample.sgpk" if path.is_dir() else path
+
+
 def main() -> int:
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else "tools/sgpk-lib/conformance")
-    expected = json.loads((root / "expected.json").read_text(encoding="utf-8"))
-    reader = Reader(root / "sample.sgpk")
+    raw = sys.argv[1] if len(sys.argv) > 1 else "examples/sample.sgpk"
+    target = _resolve_target(raw)
+    reader = Reader(target)
+    expected_path = target.parent / "expected.json"
     failures = 0
-    if len(reader.structures) != len(expected["structures"]):
-        print("[FAIL] structure count")
-        return 1
-    for index, want in enumerate(expected["structures"]):
-        actual = reader.structures[index]
-        for key in ("name", "cells"):
-            if actual[key] != want[key]:
-                print(f"[FAIL] structure {index} {key}")
+    if expected_path.exists():
+        expected = json.loads(expected_path.read_text(encoding="utf-8"))
+        if len(reader.structures) != len(expected["structures"]):
+            print("[FAIL] structure count")
+            return 1
+        for index, want in enumerate(expected["structures"]):
+            actual = reader.structures[index]
+            for key in ("name", "cells"):
+                if actual[key] != want[key]:
+                    print(f"[FAIL] structure {index} {key}")
+                    failures += 1
+            for key in ("min", "size"):
+                if list(actual[key]) != list(want[key]):
+                    print(f"[FAIL] structure {index} {key}")
+                    failures += 1
+            palette = reader.palettes[index]
+            if len(palette) != len(want["palette"]):
+                print(f"[FAIL] structure {index} palette count")
                 failures += 1
-        for key in ("min", "size"):
-            if list(actual[key]) != list(want[key]):
-                print(f"[FAIL] structure {index} {key}")
+                continue
+            for p, item in enumerate(palette):
+                if item["name"] != want["palette"][p]["name"] or item["states"] != want["palette"][p]["states"]:
+                    print(f"[FAIL] structure {index} palette {p}")
+                    failures += 1
+            grid = reader.decode_grid(index)
+            if fnv_grid(grid) != int(want["grid_fnv1a64"], 16):
+                print(f"[FAIL] structure {index} grid hash")
                 failures += 1
-        palette = reader.palettes[index]
-        if len(palette) != len(want["palette"]):
-            print(f"[FAIL] structure {index} palette count")
-            failures += 1
-            continue
-        for p, item in enumerate(palette):
-            if item["name"] != want["palette"][p]["name"] or item["states"] != want["palette"][p]["states"]:
-                print(f"[FAIL] structure {index} palette {p}")
-                failures += 1
-        grid = reader.decode_grid(index)
-        if fnv_grid(grid) != int(want["grid_fnv1a64"], 16):
-            print(f"[FAIL] structure {index} grid hash")
-            failures += 1
-        else:
-            print(f"[ok] {actual['name']}: grid hash matches")
+            else:
+                print(f"[ok] {actual['name']}: grid hash matches")
+    else:
+        # 没有 expected.json 时只做读取演示：打印结构与网格哈希。
+        for index, actual in enumerate(reader.structures):
+            grid = reader.decode_grid(index)
+            print(f"[ok] {actual['name']}: {actual['size'][0]}x{actual['size'][1]}x{actual['size'][2]}, "
+                  f"palette={len(reader.palettes[index])}, fnv=0x{fnv_grid(grid):016x}")
     if failures:
         print(f"[FAIL] {failures} checks failed")
         return 1

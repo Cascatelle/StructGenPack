@@ -1,0 +1,144 @@
+# C ABI 参考
+
+头文件：[`include/sgpk.h`](../include/sgpk.h)。所有函数按 C 链接导出，返回 `0` 表示成功。
+
+## 约定
+
+- 结构体/字符串指针的生命周期：`sgpk_reader` 返回的指针归该 reader，关闭后失效；
+  `sgpk_structure_data` 内的指针归该结构，调用 `sgpk_free_structure` 后失效。
+- 错误信息：打开类函数通过 `const char** out_error` 返回；其余函数用 `sgpk_last_error(reader)`
+  （writer 用 `sgpk_writer_last_error(writer)`）。
+- 线程：同一 reader/writer 不要跨线程并发调用；不同句柄互不影响。
+- 写入器 `sgpk_writer_add` 会复制所有输入（字符串、网格、附加层、方块实体字节），
+  返回后调用方可以立即释放自己的数据。
+
+## 读取：分步随机访问
+
+```c
+typedef struct sgpk_structure_info {
+    const char* name;    /* UTF-8，归 reader 所有 */
+    int32_t     min[3];
+    int32_t     size[3];
+    uint64_t    cells;   /* 非默认格数 */
+    uint32_t    chunks;
+} sgpk_structure_info;
+
+typedef struct sgpk_state {
+    const char* key;
+    const char* value;
+    uint8_t     type;    /* 1=Byte 3=Int 8=String */
+} sgpk_state;
+
+typedef struct sgpk_palette_item {
+    const char*       name;
+    uint32_t          state_count;
+    const sgpk_state* states;
+} sgpk_palette_item;
+```
+
+| 函数 | 说明 |
+|---|---|
+| `sgpk_open(path, &error)` | 打开文件，成功返回句柄 |
+| `sgpk_close(reader)` | 关闭并释放 |
+| `sgpk_last_error(reader)` | 最近一次失败原因；`NULL` 时取全局最近错误 |
+| `sgpk_structure_count(reader)` | 结构数 |
+| `sgpk_structure_at(reader, index, &info)` | 取结构头 |
+| `sgpk_palette_count(reader, index)` | 调色板项数 |
+| `sgpk_palette_at(reader, index, paletteIndex, &item)` | 取调色板项 |
+| `sgpk_decode_grid(reader, index, out)` | 解码满网格到调用方 `int32_t` 数组（长度为 `size` 体积，`-1` = 默认） |
+
+附加层与方块实体：
+
+| 函数 | 说明 |
+|---|---|
+| `sgpk_liquid_count(reader, index)` / `sgpk_liquid_at(...)` | 附加层条目（`cell`、`palette_id`） |
+| `sgpk_block_entity_count(reader, index)` / `sgpk_block_entity_at(...)` | 方块实体（`cell`、NBT 字节、长度） |
+
+完整读取示例：
+
+```c
+sgpk_reader* reader = sgpk_open("sample.sgpk", &error);
+for (size_t i = 0; i < sgpk_structure_count(reader); ++i) {
+    sgpk_structure_info info;
+    sgpk_structure_at(reader, i, &info);
+
+    size_t volume = (size_t)info.size[0] * info.size[1] * info.size[2];
+    int32_t* grid = (int32_t*)malloc(volume * sizeof(int32_t));
+    sgpk_decode_grid(reader, i, grid);
+    /* grid[x*sizeY*sizeZ + y*sizeZ + z]，-1 = 默认方块 */
+
+    sgpk_palette_item item;
+    sgpk_palette_at(reader, i, 0, &item);
+    free(grid);
+}
+sgpk_close(reader);
+```
+
+## 读取：一次拿整个结构
+
+```c
+typedef struct sgpk_structure_data {
+    sgpk_structure_info  info;
+    uint32_t             palette_count;
+    sgpk_palette_item*   palette;
+    int32_t*             grid;      /* -1 = 默认 */
+    uint32_t             liquid_count;
+    sgpk_liquid*         liquids;
+    uint32_t             block_entity_count;
+    sgpk_block_entity*   block_entities;
+    void*                internal;  /* 不要访问 */
+} sgpk_structure_data;
+
+int  sgpk_load(const char* path, size_t structure_index,
+               sgpk_structure_data* out, const char** out_error);
+void sgpk_free_structure(sgpk_structure_data* data);
+```
+
+`sgpk_load` 打开文件、解码指定结构并返回全部内容，成功后 `out` 由调用方
+`sgpk_free_structure` 释放；失败返回非 0，`*out_error` 指向原因。
+
+## 写入：直接创建 .sgpk
+
+```c
+typedef struct sgpk_structure_input {
+    const char*       name;          /* 可为 NULL */
+    int32_t           min[3];
+    int32_t           size[3];
+    uint32_t          palette_count;
+    const sgpk_palette_item* palette; /* 0 号应为默认方块 */
+    const int32_t*    grid;           /* size 体积；NULL 视为全默认 */
+    uint32_t          liquid_count;
+    const sgpk_liquid* liquids;
+    uint32_t          block_entity_count;
+    const sgpk_block_entity* block_entities;
+} sgpk_structure_input;
+```
+
+| 函数 | 说明 |
+|---|---|
+| `sgpk_writer_create(path, &error)` | 创建写入器（此时还不落盘） |
+| `sgpk_writer_add(writer, &input, &error)` | 追加一个结构，可多次调用 |
+| `sgpk_writer_finish(writer, &error)` | 编码并写文件；只能成功调用一次 |
+| `sgpk_writer_bytes(writer)` | 写完后的文件字节数 |
+| `sgpk_writer_last_error(writer)` | 最近错误 |
+| `sgpk_writer_destroy(writer)` | 释放 |
+
+示例：
+
+```c
+sgpk_writer* writer = sgpk_writer_create("out.sgpk", &error);
+sgpk_writer_add(writer, &input, &error);
+sgpk_writer_finish(writer, &error);
+printf("wrote %llu bytes\n", (unsigned long long)sgpk_writer_bytes(writer));
+sgpk_writer_destroy(writer);
+```
+
+## 版本
+
+```c
+uint32_t    sgpk_format_major(void);   /* 1 */
+uint32_t    sgpk_format_minor(void);   /* 1 */
+const char* sgpk_version_string(void); /* "SGPK 1.2.0" */
+```
+
+绑定层建议在初始化时检查 `sgpk_format_major() == 1`。
