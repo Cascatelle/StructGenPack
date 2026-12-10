@@ -1,5 +1,6 @@
 // SGPK 纯 JS 参考解析器（Node，无第三方依赖）。
 //   node tools/sgpk-lib/reference/js/sgpk.mjs tools/sgpk-lib/conformance
+import { parseEditions, parseItems } from "./sgpk_sections.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -77,6 +78,8 @@ class Reader {
     this.packs = [];
     let manifest = null;
     let palette = null;
+    let editionRaw = null;
+    let itemsRaw = null;
     for (let i = 0; i < sectionCount; i++) {
       const s = new Cursor(this.data, HEADER_SIZE + i * SECTION_SIZE);
       const type = s.u32();
@@ -92,10 +95,14 @@ class Reader {
       if (type === 1) manifest = decoded;
       else if (type === 2) palette = decoded;
       else if (type === 4) this.packs.push(decoded);
+      else if (type === 8) editionRaw = decoded;
+      else if (type === 9) itemsRaw = decoded;
     }
     if (!manifest || !palette) throw new Error("missing manifest/palette");
     this.palettes = this.parsePalette(palette);
     this.structures = this.parseManifest(manifest);
+    if (editionRaw) parseEditions(this.structures, editionRaw);
+    if (itemsRaw) parseItems(this.structures, itemsRaw);
   }
 
   parsePalette(buf) {

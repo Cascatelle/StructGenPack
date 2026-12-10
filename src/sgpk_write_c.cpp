@@ -23,6 +23,7 @@ struct WriterHandle {
     std::string                  error;
     std::uint64_t                bytes{};
     bool                         finished{};
+    sgm::ContentMask             mask{sgm::ContentMask::All};
 };
 
 struct StructureOwner {
@@ -131,6 +132,87 @@ int sgpk_writer_add(sgpk_writer* writer, const sgpk_structure_input* input, cons
     return 0;
 }
 
+int sgpk_writer_add_ex(sgpk_writer* writer, const sgpk_structure_input_ex* input,
+                        const char** outError) {
+    if (outError != nullptr) *outError = nullptr;
+    if (writer == nullptr || input == nullptr) {
+        gLastLoadError = "writer 或 structure 为空";
+        if (outError != nullptr) *outError = gLastLoadError.c_str();
+        return 1;
+    }
+    if (input->edition > 2) {
+        gLastLoadError = "edition 取值非法";
+        if (outError != nullptr) *outError = gLastLoadError.c_str();
+        return 1;
+    }
+    auto const volume = static_cast<std::uint64_t>(input->size[0])
+                      * static_cast<std::uint64_t>(input->size[1])
+                      * static_cast<std::uint64_t>(input->size[2]);
+    for (std::uint32_t c = 0; c < input->container_count; ++c) {
+        auto const& container = input->containers[c];
+        if (container.cell >= volume) {
+            gLastLoadError = "容器下标越界";
+            if (outError != nullptr) *outError = gLastLoadError.c_str();
+            return 1;
+        }
+        for (std::uint32_t i = 0; i < container.item_count; ++i) {
+            if (container.items[i].id == nullptr) {
+                gLastLoadError = "物品 id 为空";
+                if (outError != nullptr) *outError = gLastLoadError.c_str();
+                return 1;
+            }
+            if (container.items[i].data_size > 0 && container.items[i].data == nullptr) {
+                gLastLoadError = "物品 data 为空但长度非 0";
+                if (outError != nullptr) *outError = gLastLoadError.c_str();
+                return 1;
+            }
+        }
+    }
+
+    sgpk_structure_input base{};
+    base.name               = input->name;
+    base.palette_count      = input->palette_count;
+    base.palette            = input->palette;
+    base.grid               = input->grid;
+    base.liquid_count       = input->liquid_count;
+    base.liquids            = input->liquids;
+    base.block_entity_count = input->block_entity_count;
+    base.block_entities     = input->block_entities;
+    for (int axis = 0; axis < 3; ++axis) {
+        base.min[axis]  = input->min[axis];
+        base.size[axis] = input->size[axis];
+    }
+    if (sgpk_writer_add(writer, &base, outError) != 0) return 1;
+
+    auto& handle = *reinterpret_cast<WriterHandle*>(writer);
+    auto& structure = handle.structures.back();
+    structure.edition        = static_cast<sgm::Edition>(input->edition);
+    structure.editionVersion = input->edition_version;
+    structure.sourcePack = input->source_pack != nullptr ? input->source_pack : "";
+    structure.containers.clear();
+    structure.containers.reserve(input->container_count);
+    for (std::uint32_t c = 0; c < input->container_count; ++c) {
+        auto const& source = input->containers[c];
+        sgm::Container container;
+        container.cell = source.cell;
+        container.items.reserve(source.item_count);
+        for (std::uint32_t i = 0; i < source.item_count; ++i) {
+            auto const& item = source.items[i];
+            sgm::ItemData copy;
+            copy.slot   = item.slot;
+            copy.id     = item.id;
+            copy.count  = item.count;
+            copy.damage = item.damage;
+            if (item.data != nullptr && item.data_size > 0) {
+                copy.data.assign(item.data, item.data + item.data_size);
+            }
+            container.items.push_back(std::move(copy));
+        }
+        structure.containers.push_back(std::move(container));
+    }
+    return 0;
+}
+
 int sgpk_writer_finish(sgpk_writer* writer, const char** outError) {
     if (outError != nullptr) *outError = nullptr;
     if (writer == nullptr) {
@@ -150,7 +232,9 @@ int sgpk_writer_finish(sgpk_writer* writer, const char** outError) {
         return 1;
     }
     std::size_t bytes = 0;
-    auto const  error = sgm::writeSgpk(handle.path, handle.structures, {}, &bytes);
+    sgm::WriteOptions options;
+    options.mask       = handle.mask;
+    auto const  error  = sgm::writeSgpk(handle.path, handle.structures, options, &bytes);
     if (!error.ok()) {
         setError(handle.error, error.message.c_str());
         if (outError != nullptr) *outError = handle.error.c_str();
@@ -159,6 +243,12 @@ int sgpk_writer_finish(sgpk_writer* writer, const char** outError) {
     handle.bytes    = bytes;
     handle.finished = true;
     return 0;
+}
+
+void sgpk_writer_set_content_mask(sgpk_writer* writer, uint32_t contentMask) {
+    if (writer == nullptr) return;
+    auto& handle = *reinterpret_cast<WriterHandle*>(writer);
+    handle.mask = static_cast<sgm::ContentMask>(contentMask);
 }
 
 void sgpk_writer_destroy(sgpk_writer* writer) {

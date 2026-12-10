@@ -25,8 +25,12 @@ namespace sgpk::parts {
 struct ExtraSections {
     std::vector<std::uint8_t> liquid;
     std::vector<std::uint8_t> blockEntity;
+    std::vector<std::uint8_t> edition;
+    std::vector<std::uint8_t> items;
     bool                      anyLiquid{};
     bool                      anyBlockEntity{};
+    bool                      anyEdition{};
+    bool                      anyItems{};
 };
 
 [[nodiscard]] bool encodeExtras(std::span<StructureInput const> structures, ExtraSections& out,

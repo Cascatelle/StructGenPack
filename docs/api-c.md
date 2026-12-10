@@ -133,12 +133,78 @@ printf("wrote %llu bytes\n", (unsigned long long)sgpk_writer_bytes(writer));
 sgpk_writer_destroy(writer);
 ```
 
+## 内容掩码（加载/保存选择）
+
+```c
+#define SGPK_CONTENT_BLOCKS          (1u << 0)
+#define SGPK_CONTENT_BLOCK_ENTITIES  (1u << 1)
+#define SGPK_CONTENT_ITEMS           (1u << 2)
+#define SGPK_CONTENT_ENTITIES        (1u << 3)
+#define SGPK_CONTENT_DEFAULT         (BLOCKS | BLOCK_ENTITIES | ITEMS)
+#define SGPK_CONTENT_ALL             (DEFAULT | ENTITIES)
+
+sgpk_reader* sgpk_open_ex(const char* path, uint32_t content_mask, const char** out_error);
+uint32_t     sgpk_content_mask(const sgpk_reader* reader);
+
+void sgpk_writer_set_content_mask(sgpk_writer* writer, uint32_t content_mask);
+```
+
+- 旧 `sgpk_open` 等价于 `sgpk_open_ex(path, SGPK_CONTENT_DEFAULT, ...)`；
+- 未请求的方块实体/物品段不解析、不驻留内存，对应 getter 返回 0；
+- 方块始终加载（掩码为 0 时仍可读 palette/grid）；
+- 写入掩码关闭的内容即使结构体里填了也不写，输出可等价 1.1 精简文件。
+
+## 1.2：版本方言与容器物品
+
+读取：
+
+```c
+typedef enum sgpk_edition {
+    SGPK_EDITION_UNKNOWN = 0, SGPK_EDITION_JAVA = 1, SGPK_EDITION_BEDROCK = 2,
+} sgpk_edition;
+
+typedef struct sgpk_item {
+    uint32_t slot; const char* id; uint16_t count; uint16_t damage;
+    const uint8_t* data; uint32_t data_size;
+} sgpk_item;
+
+uint8_t     sgpk_structure_edition(reader, index);
+uint32_t    sgpk_structure_edition_version(reader, index);
+const char* sgpk_structure_source_pack(reader, index);
+
+size_t sgpk_container_count(reader, index);
+int    sgpk_container_at(reader, index, container, uint64_t* cell, uint32_t* item_count);
+int    sgpk_container_item_at(reader, index, container, item, sgpk_item* out);
+```
+
+`sgpk_item` 里的 `id` / `data` 归 reader 所有。旧文件没有这些段时：
+edition 返回 0、container_count 返回 0。
+
+写入（不改变旧结构体，新增扩展结构体）：
+
+```c
+typedef struct sgpk_container_input {
+    uint64_t cell; uint32_t item_count; const sgpk_item* items;
+} sgpk_container_input;
+
+typedef struct sgpk_structure_input_ex {
+    /* 与 sgpk_structure_input 相同的前 10 个字段 */
+    ...
+    uint8_t edition; uint32_t edition_version; const char* source_pack;
+    uint32_t container_count; const sgpk_container_input* containers;
+} sgpk_structure_input_ex;
+
+int sgpk_writer_add_ex(sgpk_writer*, const sgpk_structure_input_ex*, const char** out_error);
+```
+
+`sgpk_writer_add_ex` 与 `sgpk_writer_add` 用法一致；不填扩展字段时输出与 1.1 等价。
+
 ## 版本
 
 ```c
 uint32_t    sgpk_format_major(void);   /* 1 */
 uint32_t    sgpk_format_minor(void);   /* 1 */
-const char* sgpk_version_string(void); /* "SGPK 1.3.0" */
+const char* sgpk_version_string(void); /* "SGPK 1.4.0" */
 ```
 
 绑定层建议在初始化时检查 `sgpk_format_major() == 1`。

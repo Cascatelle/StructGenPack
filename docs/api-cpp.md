@@ -29,11 +29,39 @@ struct StructureInput {
 
 `StructureInfo` 是读取端返回的结构头（`name`、`min`、`size`、`cells`、`chunks`）。
 
+1.2 扩展（可选字段）：
+
+```cpp
+enum class Edition : std::uint8_t { Unknown = 0, Java = 1, Bedrock = 2 };
+
+struct ItemData {
+    std::uint32_t slot{}; std::string id; std::uint16_t count{};
+    std::uint16_t damage{0xFFFF}; std::vector<std::uint8_t> data;
+};
+struct Container { std::uint64_t cell{}; std::vector<ItemData> items; };
+```
+
+`StructureInput` 新增：`Edition edition`、`std::uint32_t editionVersion`、
+`std::string sourcePack`、`std::vector<Container> containers`（不填则输出 1.1 等价文件）。
+
+## 内容掩码
+
+```cpp
+enum class ContentMask : std::uint32_t {
+    None = 0, Blocks = 1u << 0, BlockEntities = 1u << 1,
+    Items = 1u << 2, Entities = 1u << 3,
+    Default = Blocks | BlockEntities | Items,
+    All = Default | Entities,
+};
+struct ReadOptions { ContentMask mask{ContentMask::Default}; };
+struct WriteOptions { std::size_t packTarget{1u << 20}; ContentMask mask{ContentMask::All}; };
+```
+
+方块始终读取；方块实体/物品按掩码加载或保存。旧 `open(path)` 等价于默认掩码。
+
 ## 写入
 
 ```cpp
-struct WriteOptions { std::size_t packTarget{1u << 20}; };
-
 struct FormatError {
     std::string message;
     bool ok() const noexcept;
@@ -48,7 +76,7 @@ FormatError writeSgpk(
 ```
 
 一次写入多个结构；写端负责分包、区块编码、整条/分块取舍与包内去重。
-`packTarget` 是未压缩累计字节的切包阈值，默认 1 MiB。
+`packTarget` 是未压缩累计字节的切包阈值，默认 1 MiB；`mask` 关闭的段不会写入。
 
 示例见 [C ABI 参考](api-c.md) 的「写入」结构体对应关系，C++ 侧直接填 `StructureInput` 即可。
 
@@ -57,7 +85,8 @@ FormatError writeSgpk(
 ```cpp
 class Reader {
 public:
-    FormatError open(std::filesystem::path const& path);
+    FormatError open(std::filesystem::path const& path, ReadOptions options = {});
+    ContentMask contentMask() const noexcept;
 
     std::size_t structureCount() const noexcept;
     std::size_t packCount() const noexcept;
@@ -67,6 +96,12 @@ public:
     LiquidEntry liquidAt(std::size_t structureIndex, std::size_t index) const noexcept;
     std::size_t blockEntityCount(std::size_t structureIndex) const noexcept;
     BlockEntityView blockEntityAt(std::size_t structureIndex, std::size_t index) const noexcept;
+
+    Edition edition(std::size_t structureIndex) const noexcept;
+    std::uint32_t editionVersion(std::size_t structureIndex) const noexcept;
+    std::string const& sourcePack(std::size_t structureIndex) const noexcept;
+    std::size_t containerCount(std::size_t structureIndex) const noexcept;
+    Container const* containerAt(std::size_t structureIndex, std::size_t index) const noexcept;
 
     FormatError decode(std::size_t index, std::vector<std::int32_t>& grid) const;
 };
@@ -84,6 +119,6 @@ public:
 
 ## 版本与限制
 
-- 格式 major = 1、minor = 1；`kVersionMajor` / `kVersionMinor` 在 `SgpkFormat.h`。
+- 格式 major = 1、minor = 2；`kVersionMajor` / `kVersionMinor` 在 `SgpkFormat.h`。
 - 单结构调色板 ≤ 65535 项；区块记录尺寸 1..16；位打包宽度 1..16。
 - 单结构格数只受 64 位计数限制。

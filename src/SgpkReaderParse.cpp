@@ -198,4 +198,59 @@ bool Reader::parseBlockEntities(std::vector<std::uint8_t> const& raw) {
     return cursor.remaining() == 0;
 }
 
+
+bool Reader::parseEditions(std::vector<std::uint8_t> const& raw) {
+    Cursor cursor(raw);
+    for (auto& structure : mStructures) {
+        std::uint8_t edition = 0, flags = 0;
+        if (!cursor.u8(edition) || !cursor.u8(flags)) return false;
+        if (edition > static_cast<std::uint8_t>(Edition::Bedrock)) return false;
+        structure.edition = static_cast<Edition>(edition);
+        if ((flags & 1) != 0) {
+            if (!cursor.u32(structure.editionVersion)) return false;
+        }
+        if ((flags & 2) != 0) {
+            if (!cursor.str(structure.sourcePack)) return false;
+        }
+    }
+    return cursor.remaining() == 0;
+}
+
+bool Reader::parseItems(std::vector<std::uint8_t> const& raw) {
+    Cursor cursor(raw);
+    for (auto& structure : mStructures) {
+        std::uint32_t containerCount = 0;
+        if (!cursor.u32(containerCount)) return false;
+        auto const volume = static_cast<std::uint64_t>(structure.info.size[0])
+                          * static_cast<std::uint64_t>(structure.info.size[1])
+                          * static_cast<std::uint64_t>(structure.info.size[2]);
+        structure.containers.clear();
+        structure.containers.reserve(containerCount);
+        for (std::uint32_t c = 0; c < containerCount; ++c) {
+            std::uint64_t cell = 0;
+            std::uint32_t itemCount = 0;
+            if (!cursor.varint(cell) || !cursor.u32(itemCount)) return false;
+            if (cell >= volume) return false;
+            Container container;
+            container.cell = cell;
+            container.items.reserve(itemCount);
+            for (std::uint32_t i = 0; i < itemCount; ++i) {
+                ItemData item;
+                std::uint64_t slot = 0, length = 0;
+                std::uint8_t const* bytes = nullptr;
+                if (!cursor.varint(slot) || !cursor.str(item.id) || !cursor.u16(item.count)
+                    || !cursor.u16(item.damage) || !cursor.varint(length)
+                    || !cursor.bytes(static_cast<std::size_t>(length), bytes)) {
+                    return false;
+                }
+                item.slot = static_cast<std::uint32_t>(slot);
+                item.data.assign(bytes, bytes + length);
+                container.items.push_back(std::move(item));
+            }
+            structure.containers.push_back(std::move(container));
+        }
+    }
+    return cursor.remaining() == 0;
+}
+
 } // namespace sgpk

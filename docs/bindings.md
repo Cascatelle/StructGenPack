@@ -3,13 +3,15 @@
 SGPK 的格式细节只写在一处（[格式规范](format.md)）；`reference/` 下是各语言的参考实现，
 可以直接当库用，也可以对照着写自己的绑定。
 
-| 语言 | 文件 | 读取 | 写入 | 说明 |
-|---|---|---|---|---|
-| C / C++ | `include/sgpk.h` / `include/sgpk/` | ✅ | ✅ | 官方库，见 [C ABI](api-c.md)、[C++ API](api-cpp.md) |
-| Python | `reference/python/` | ✅ | ✅ | 纯标准库（zlib + crc32） |
-| JavaScript | `reference/js/` | ✅ | ✅ | Node.js，`node:zlib` |
-| Rust | `reference/rust/sgpk_ffi.rs` | ✅ | ✅ | 绑定 C ABI，无 crate 依赖 |
-| Go | `reference/go/` | ✅ | ✅ | 纯标准库；本机无 Go 工具链，未实跑 |
+| 语言 | 文件 | 读取 | 写入 | 1.2 新段 | 说明 |
+|---|---|---|---|---|---|
+| C / C++ | `include/sgpk.h` / `include/sgpk/` | ✅ | ✅ | ✅ | 官方库，见 [C ABI](api-c.md)、[C++ API](api-cpp.md) |
+| Python | `reference/python/` | ✅ | ✅ | ✅ | 纯标准库（zlib + crc32） |
+| JavaScript | `reference/js/` | ✅ | ✅ | ✅ | Node.js，`node:zlib` |
+| Rust | `reference/rust/sgpk_ffi.rs` | ✅ | ✅ | ⚠️ C ABI 可用，绑定待补 | 绑定 C ABI，无 crate 依赖 |
+| Go | `reference/go/` | ✅ | ✅ | ✅ 源码就绪 | 纯标准库；本机无 Go 工具链，未实跑 |
+
+> 1.2 新段 = 版本方言（type 8）与容器物品（type 9）。缺段时所有读取端回退为 Unknown / 空物品。
 
 ## 示例文件
 
@@ -89,6 +91,31 @@ size, err := WriteSgpk("out.sgpk", []WriterStructure{{
 
 命令行：`go run . examples/sample.sgpk`（读）或 `go run . write in.sgpk out.sgpk`（读+写+回读校验）。
 本机没有 Go 工具链，这段实现与其它语言逻辑一致但**尚未实跑**。
+
+## 1.2 新段（Python / JS）
+
+```python
+from sgpk_reader import Reader
+from sgpk_writer import write_sgpk
+
+reader = Reader("examples/sample.sgpk")
+info = reader.structures[0]
+print(info["edition"], info["edition_version"], info["source_pack"], info["containers"])
+
+write_sgpk("out.sgpk", [{
+    "name": "demo", "min": [0, 0, 0], "size": [2, 1, 2],
+    "palette": [{"name": "minecraft:air", "states": []},
+                {"name": "minecraft:stone", "states": []}],
+    "grid": [1, 1, 1, 1],
+    "edition": 1, "edition_version": 4790, "source_pack": "packname",
+    "containers": [{"cell": 1, "items": [
+        {"slot": 3, "id": "minecraft:diamond", "count": 5, "damage": 0, "data": b""},
+    ]}],
+}])
+```
+
+JS 的 `Reader` 返回 `entry.edition` / `editionVersion` / `sourcePack` / `containers`，
+`writeSgpk` 接受同名字段（`date`/`data` 用 Buffer/Uint8Array）。
 
 ## 自己写绑定
 

@@ -17,10 +17,12 @@ thread_local std::string gLastError;
 struct ReaderHandle {
     Reader reader;
     std::string error;
+    uint32_t contentMask{SGPK_CONTENT_DEFAULT};
 
     std::vector<std::string> names;
     std::vector<sgpk_structure_info> infos;
     std::vector<std::size_t> paletteCounts;
+    std::vector<std::string> sourcePacks;
     // 每个结构、每个调色板项一份连续的 sgpk_state 数组。
     std::vector<std::vector<std::vector<sgpk_state>>> palettes;
 
@@ -53,6 +55,7 @@ struct ReaderHandle {
             }
             paletteCounts.push_back(items.size());
             palettes.push_back(std::move(items));
+            sourcePacks.push_back(reader.sourcePack(index));
         }
         return true;
     }
@@ -66,7 +69,9 @@ const char* globalError() {
 
 extern "C" {
 
-sgpk_reader* sgpk_open(const char* path, const char** outError) {
+namespace {
+
+sgpk_reader* openWithMask(const char* path, uint32_t contentMask, const char** outError) {
     if (path == nullptr) {
         gLastError = "路径为空";
         if (outError != nullptr) *outError = globalError();
@@ -78,16 +83,34 @@ sgpk_reader* sgpk_open(const char* path, const char** outError) {
         if (outError != nullptr) *outError = globalError();
         return nullptr;
     }
-    handle->error = handle->reader.open(std::filesystem::path(path)).message;
+    sgpk::ReadOptions options;
+    options.mask = static_cast<sgpk::ContentMask>(contentMask);
+    handle->error = handle->reader.open(std::filesystem::path(path), options).message;
     if (!handle->error.empty()) {
         gLastError = handle->error;
         if (outError != nullptr) *outError = handle->error.c_str();
         delete handle;
         return nullptr;
     }
+    handle->contentMask = static_cast<uint32_t>(handle->reader.contentMask());
     handle->build();
     if (outError != nullptr) *outError = nullptr;
     return reinterpret_cast<sgpk_reader*>(handle);
+}
+
+} // namespace
+
+sgpk_reader* sgpk_open(const char* path, const char** outError) {
+    return openWithMask(path, SGPK_CONTENT_DEFAULT, outError);
+}
+
+sgpk_reader* sgpk_open_ex(const char* path, uint32_t contentMask, const char** outError) {
+    return openWithMask(path, contentMask, outError);
+}
+
+uint32_t sgpk_content_mask(const sgpk_reader* reader) {
+    if (reader == nullptr) return 0;
+    return reinterpret_cast<ReaderHandle const*>(reader)->contentMask;
 }
 
 void sgpk_close(sgpk_reader* reader) {
@@ -149,6 +172,55 @@ int sgpk_decode_grid(const sgpk_reader* reader, size_t structureIndex, int32_t* 
     return 0;
 }
 
+uint8_t sgpk_structure_edition(const sgpk_reader* reader, size_t structureIndex) {
+    if (reader == nullptr) return 0;
+    return static_cast<uint8_t>(reinterpret_cast<ReaderHandle const*>(reader)->reader.edition(structureIndex));
+}
+
+uint32_t sgpk_structure_edition_version(const sgpk_reader* reader, size_t structureIndex) {
+    if (reader == nullptr) return 0;
+    return reinterpret_cast<ReaderHandle const*>(reader)->reader.editionVersion(structureIndex);
+}
+
+const char* sgpk_structure_source_pack(const sgpk_reader* reader, size_t structureIndex) {
+    if (reader == nullptr) return "";
+    auto const& handle = *reinterpret_cast<ReaderHandle const*>(reader);
+    if (structureIndex >= handle.sourcePacks.size()) return "";
+    return handle.sourcePacks[structureIndex].c_str();
+}
+
+size_t sgpk_container_count(const sgpk_reader* reader, size_t structureIndex) {
+    if (reader == nullptr) return 0;
+    return reinterpret_cast<ReaderHandle const*>(reader)->reader.containerCount(structureIndex);
+}
+
+int sgpk_container_at(const sgpk_reader* reader, size_t structureIndex, size_t index,
+                      uint64_t* cell, uint32_t* itemCount) {
+    if (reader == nullptr) return 1;
+    auto const* container =
+        reinterpret_cast<ReaderHandle const*>(reader)->reader.containerAt(structureIndex, index);
+    if (container == nullptr) return 1;
+    if (cell != nullptr) *cell = container->cell;
+    if (itemCount != nullptr) *itemCount = static_cast<uint32_t>(container->items.size());
+    return 0;
+}
+
+int sgpk_container_item_at(const sgpk_reader* reader, size_t structureIndex, size_t containerIndex,
+                           size_t itemIndex, sgpk_item* out) {
+    if (reader == nullptr || out == nullptr) return 1;
+    auto const* container =
+        reinterpret_cast<ReaderHandle const*>(reader)->reader.containerAt(structureIndex, containerIndex);
+    if (container == nullptr || itemIndex >= container->items.size()) return 1;
+    auto const& item = container->items[itemIndex];
+    out->slot      = item.slot;
+    out->id        = item.id.c_str();
+    out->count     = item.count;
+    out->damage    = item.damage;
+    out->data      = item.data.empty() ? nullptr : item.data.data();
+    out->data_size = static_cast<uint32_t>(item.data.size());
+    return 0;
+}
+
 size_t sgpk_liquid_count(const sgpk_reader* reader, size_t structureIndex) {
     if (reader == nullptr) return 0;
     return reinterpret_cast<ReaderHandle const*>(reader)->reader.liquidCount(structureIndex);
@@ -189,6 +261,6 @@ uint32_t sgpk_format_minor(void) {
     return sgpk::kVersionMinor;
 }
 
-const char* sgpk_version_string(void) { return "SGPK 1.3.0"; }
+const char* sgpk_version_string(void) { return "SGPK 1.4.0"; }
 
 } // extern "C"

@@ -75,6 +75,22 @@ function normalize(structure) {
         const value = source[i];
         if (value >= 0 && value < palette.length && value !== airIndex) grid[i] = remap[value];
     }
+    const containers = (structure.containers ?? []).map((container) => {
+        const cell = Number(container.cell ?? 0);
+        if (cell < 0 || cell >= volume) throw new Error("容器下标越界");
+        const items = (container.items ?? []).map((item) => {
+            const id = String(item.id ?? "");
+            if (!id) throw new Error("物品 id 为空");
+            return {
+                slot: Number(item.slot ?? 0),
+                id,
+                count: Number(item.count ?? 0) & 0xffff,
+                damage: Number(item.damage ?? 0xffff) & 0xffff,
+                data: Buffer.from(item.data ?? []),
+            };
+        });
+        return { cell, items };
+    });
     return {
         name: structure.name ?? "structure",
         min: [...structure.min],
@@ -83,6 +99,10 @@ function normalize(structure) {
         grid,
         liquids: structure.liquids ?? [],
         blockEntities: structure.blockEntities ?? [],
+        edition: Number(structure.edition ?? 0) & 0xff,
+        editionVersion: Number(structure.editionVersion ?? 0) >>> 0,
+        sourcePack: String(structure.sourcePack ?? ""),
+        containers,
     };
 }
 
@@ -235,12 +255,44 @@ export function writeSgpk(pathOrName, structures, packTarget = 1 << 20) {
         }
     }
 
+    const editionRaw = [];
+    const anyEdition = normalized.some((item) => item.edition !== 0 || item.editionVersion !== 0 || item.sourcePack);
+    if (anyEdition) {
+        for (const item of normalized) {
+            editionRaw.push(item.edition);
+            const flags = (item.editionVersion !== 0 ? 1 : 0) | (item.sourcePack ? 2 : 0);
+            editionRaw.push(flags);
+            if (flags & 1) u32(editionRaw, item.editionVersion);
+            if (flags & 2) shortString(editionRaw, item.sourcePack);
+        }
+    }
+    const itemsRaw = [];
+    const anyItems = normalized.some((item) => item.containers.length > 0);
+    if (anyItems) {
+        for (const item of normalized) {
+            u32(itemsRaw, item.containers.length);
+            for (const container of item.containers) {
+                for (const byte of varint(container.cell)) itemsRaw.push(byte);
+                u32(itemsRaw, container.items.length);
+                for (const containerItem of container.items) {
+                    for (const byte of varint(containerItem.slot)) itemsRaw.push(byte);
+                    shortString(itemsRaw, containerItem.id);
+                    u16(itemsRaw, containerItem.count);
+                    u16(itemsRaw, containerItem.damage);
+                    for (const byte of varint(containerItem.data.length)) itemsRaw.push(byte);
+                    for (const byte of containerItem.data) itemsRaw.push(byte);
+                }
+            }
+        }
+    }
     const sections = [
         [1, Buffer.from(manifest)],
         [2, Buffer.from(paletteRaw)],
     ];
     if (anyLiquid) sections.push([6, Buffer.from(liquidRaw)]);
     if (anyEntity) sections.push([7, Buffer.from(entityRaw)]);
+    if (anyEdition) sections.push([8, Buffer.from(editionRaw)]);
+    if (anyItems) sections.push([9, Buffer.from(itemsRaw)]);
     for (const pack of packs) sections.push([4, Buffer.from(pack)]);
 
     const stored = sections.map(([type, raw]) => {
@@ -295,6 +347,10 @@ function main() {
         grid: Array.from(reader.decodeGrid(index)),
         liquids: [],
         blockEntities: [],
+        edition: info.edition ?? 0,
+        editionVersion: info.editionVersion ?? 0,
+        sourcePack: info.sourcePack ?? "",
+        containers: info.containers ?? [],
     }));
     const bytes = writeSgpk(process.argv[3], structures);
     console.log(`wrote ${process.argv[3]}: ${bytes} B, ${structures.length} structure(s)`);

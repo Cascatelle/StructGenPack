@@ -33,14 +33,31 @@ type ChunkRef struct {
 	Pack, Off  uint32
 }
 
+type Item struct {
+	Slot   uint32
+	ID     string
+	Count  uint16
+	Damage uint16
+	Data   []byte
+}
+
+type Container struct {
+	Cell  uint64
+	Items []Item
+}
+
 type Structure struct {
-	Name   string
-	Min    [3]int32
-	Size   [3]int32
-	Cells  uint64
-	Flags  uint8
-	Flat   ChunkRef
-	Chunks []ChunkRef
+	Name           string
+	Min            [3]int32
+	Size           [3]int32
+	Cells          uint64
+	Flags          uint8
+	Flat           ChunkRef
+	Chunks         []ChunkRef
+	Edition        uint8
+	EditionVersion uint32
+	SourcePack     string
+	Containers     []Container
 }
 
 type Reader struct {

@@ -29,6 +29,8 @@ func runWrite(inPath, outPath string) error {
 		}
 		structures = append(structures, WriterStructure{
 			Name: info.Name, Min: info.Min, Size: info.Size, Palette: palette, Grid: grid,
+			Edition: info.Edition, EditionVersion: info.EditionVersion, SourcePack: info.SourcePack,
+			Containers: info.Containers,
 		})
 	}
 	size, err := WriteSgpk(outPath, structures)

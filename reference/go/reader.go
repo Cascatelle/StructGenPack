@@ -1,4 +1,4 @@
-// SGPK 的 Go 参考解析器：打开、manifest/调色板、区块解码（格式 1.1）。
+// SGPK 的 Go 参考解析器：打开、manifest/调色板、区块解码（格式 1.2）。
 package main
 
 import (
@@ -39,7 +39,7 @@ func Open(path string) (*Reader, error) {
     }
 
     r := &Reader{data: data}
-    var manifest, palette []byte
+    var manifest, palette, editionRaw, itemsRaw []byte
     for i := uint32(0); i < sectionCount; i++ {
         base := headerSize + int(i)*sectionSize
         if base+sectionSize > len(data) {
@@ -70,6 +70,10 @@ func Open(path string) (*Reader, error) {
             palette = decoded
         case 4:
             r.packs = append(r.packs, decoded)
+        case 8:
+            editionRaw = decoded
+        case 9:
+            itemsRaw = decoded
         }
     }
     if manifest == nil || palette == nil {
@@ -83,6 +87,16 @@ func Open(path string) (*Reader, error) {
     }
     if len(r.palettes) != len(r.structs) {
         return nil, fmt.Errorf("palette/structure count mismatch")
+    }
+    if editionRaw != nil {
+        if err := r.parseEditions(editionRaw); err != nil {
+            return nil, err
+        }
+    }
+    if itemsRaw != nil {
+        if err := r.parseItems(itemsRaw); err != nil {
+            return nil, err
+        }
     }
     return r, nil
 }

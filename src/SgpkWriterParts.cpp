@@ -105,6 +105,38 @@ bool encodeExtras(std::span<StructureInput const> structures, ExtraSections& out
         }
         out.anyLiquid      = out.anyLiquid || !structure.liquids.empty();
         out.anyBlockEntity = out.anyBlockEntity || !structure.blockEntities.empty();
+
+        // 1.2：版本方言与容器物品
+        std::uint8_t editionFlags = 0;
+        if (structure.editionVersion != 0) editionFlags |= 1;
+        if (!structure.sourcePack.empty()) editionFlags |= 2;
+        putU8(out.edition, static_cast<std::uint8_t>(structure.edition));
+        putU8(out.edition, editionFlags);
+        if ((editionFlags & 1) != 0) putU32(out.edition, structure.editionVersion);
+        if ((editionFlags & 2) != 0) putString(out.edition, structure.sourcePack);
+        out.anyEdition = out.anyEdition || structure.edition != Edition::Unknown
+                      || editionFlags != 0;
+
+        for (auto const& container : structure.containers) {
+            if (container.cell >= volume) {
+                error = "结构 " + structure.name + " 的容器下标越界";
+                return false;
+            }
+        }
+        putU32(out.items, static_cast<std::uint32_t>(structure.containers.size()));
+        for (auto const& container : structure.containers) {
+            putVarint(out.items, container.cell);
+            putU32(out.items, static_cast<std::uint32_t>(container.items.size()));
+            for (auto const& item : container.items) {
+                putVarint(out.items, item.slot);
+                putString(out.items, item.id);
+                putU16(out.items, item.count);
+                putU16(out.items, item.damage);
+                putVarint(out.items, item.data.size());
+                out.items.insert(out.items.end(), item.data.begin(), item.data.end());
+            }
+        }
+        out.anyItems = out.anyItems || !structure.containers.empty();
     }
     return true;
 }

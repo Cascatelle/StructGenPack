@@ -96,10 +96,30 @@ def _normalize(structure: dict) -> dict:
             normalized.append(-1)
         else:
             normalized.append(remap[value])
+    containers = []
+    for container in structure.get("containers") or []:
+        cell = int(container.get("cell", 0))
+        if cell < 0 or cell >= volume:
+            raise ValueError("容器下标越界")
+        items = []
+        for item in container.get("items") or []:
+            item_id = str(item.get("id", ""))
+            if not item_id:
+                raise ValueError("物品 id 为空")
+            data = bytes(item.get("data") or b"")
+            items.append({"slot": int(item.get("slot", 0)), "id": item_id,
+                          "count": int(item.get("count", 0)),
+                          "damage": int(item.get("damage", 0xFFFF)) & 0xFFFF,
+                          "data": data})
+        containers.append({"cell": cell, "items": items})
     return {"name": structure.get("name", "structure"), "min": list(structure["min"]),
             "size": size, "palette": ordered, "grid": normalized,
             "liquids": list(structure.get("liquids") or []),
-            "block_entities": list(structure.get("block_entities") or [])}
+            "block_entities": list(structure.get("block_entities") or []),
+            "edition": int(structure.get("edition", 0)) & 0xFF,
+            "edition_version": int(structure.get("edition_version", 0)) & 0xFFFFFFFF,
+            "source_pack": str(structure.get("source_pack", "")),
+            "containers": containers}
 
 
 def _palette_entry(item: dict) -> bytes:
@@ -257,11 +277,44 @@ def write_sgpk(path: str | Path, structures: list[dict], pack_target: int = 1 <<
             put_varint(entity_raw, len(nbt))
             entity_raw += nbt
 
+    # 1.2：版本方言与容器物品
+    edition_raw = bytearray()
+    any_edition = any(item["edition"] != 0 or item["edition_version"] != 0 or item["source_pack"]
+                      for item in normalized)
+    if any_edition:
+        for item in normalized:
+            edition_raw.append(item["edition"])
+            flags = (1 if item["edition_version"] != 0 else 0) | (2 if item["source_pack"] else 0)
+            edition_raw.append(flags)
+            if flags & 1:
+                put_u32(edition_raw, item["edition_version"])
+            if flags & 2:
+                put_short_string(edition_raw, item["source_pack"])
+    items_raw = bytearray()
+    any_items = any(item["containers"] for item in normalized)
+    if any_items:
+        for item in normalized:
+            put_u32(items_raw, len(item["containers"]))
+            for container in item["containers"]:
+                put_varint(items_raw, container["cell"])
+                put_u32(items_raw, len(container["items"]))
+                for container_item in container["items"]:
+                    put_varint(items_raw, container_item["slot"])
+                    put_short_string(items_raw, container_item["id"])
+                    put_u16(items_raw, container_item["count"])
+                    put_u16(items_raw, container_item["damage"])
+                    put_varint(items_raw, len(container_item["data"]))
+                    items_raw += container_item["data"]
+
     sections = [(1, bytes(manifest)), (2, bytes(palette_raw))]
     if any_liquid:
         sections.append((6, bytes(liquid_raw)))
     if any_entity:
         sections.append((7, bytes(entity_raw)))
+    if any_edition:
+        sections.append((8, bytes(edition_raw)))
+    if any_items:
+        sections.append((9, bytes(items_raw)))
     for pack in packs:
         sections.append((4, bytes(pack)))
 
@@ -312,6 +365,10 @@ def main() -> int:
             "name": info["name"], "min": list(info["min"]), "size": list(info["size"]),
             "palette": [{"name": item["name"], "states": item["states"]} for item in palette],
             "grid": list(reader.decode_grid(index)),
+            "edition": info.get("edition", 0),
+            "edition_version": info.get("edition_version", 0),
+            "source_pack": info.get("source_pack", ""),
+            "containers": info.get("containers", []),
             "liquids": [(entry.cell, entry.palette_id) for entry in _liquids(reader, index)],
             "block_entities": [(entry.cell, entry.nbt) for entry in _entities(reader, index)],
         })

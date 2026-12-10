@@ -8,16 +8,20 @@
 
 from __future__ import annotations
 
+
 import json
 import struct
 import sys
 import zlib
 from pathlib import Path
 
+from sgpk_sections import parse_editions, parse_items
+
 MAGIC = b"SGPK"
 HEADER = struct.Struct("<4sHHIIQIIQQII8x")
 SECTION = struct.Struct("<IIQQQII")
 SEC_MANIFEST, SEC_PALETTE, SEC_PACK = 1, 2, 4
+SEC_EDITION, SEC_ITEMS = 8, 9
 MODE_UNIFORM, MODE_BITPACK, MODE_RLE, MODE_COLUMNS, MODE_REF, MODE_FLAT = 0, 1, 2, 3, 4, 5
 MODE_SPARSE, MODE_GLOBAL = 6, 7
 
@@ -53,9 +57,10 @@ def floor16(value: int) -> int:
 class Reader:
     def __init__(self, path: Path):
         self.data = Path(path).read_bytes()
-        (magic, major, minor, header_size, _flags, file_size, section_count, _r0,
+        (magic, major, _minor, header_size, _flags, file_size, section_count, _r0,
          _manifest_offset, _manifest_size, header_crc, _r1) = HEADER.unpack_from(self.data, 0)
-        if magic != MAGIC or major != 1 or minor not in (0, 1):
+        # 向后/向前兼容：只拒绝不同的主版本；次版本只做信息，新增段应被忽略。
+        if magic != MAGIC or major != 1:
             raise ValueError("not a supported SGPK file")
         if header_size != 64 or file_size != len(self.data):
             raise ValueError("truncated SGPK file")
@@ -65,7 +70,7 @@ class Reader:
             raise ValueError("header checksum mismatch")
 
         self.packs: list[bytes] = []
-        manifest = palette = None
+        manifest = palette = edition_raw = items_raw = None
         for index in range(section_count):
             (stype, _flags, offset, stored, raw, checksum, _r) = SECTION.unpack_from(
                 self.data, 64 + index * 40)
@@ -81,12 +86,20 @@ class Reader:
                 palette = decoded
             elif stype == SEC_PACK:
                 self.packs.append(decoded)
+            elif stype == SEC_EDITION:
+                edition_raw = decoded
+            elif stype == SEC_ITEMS:
+                items_raw = decoded
         if manifest is None or palette is None:
             raise ValueError("missing manifest or palette section")
         self.palettes = self._parse_palette(palette)
         self.structures = self._parse_manifest(manifest)
         if len(self.palettes) != len(self.structures):
             raise ValueError("palette/structure count mismatch")
+        if edition_raw is not None:
+            parse_editions(self.structures, edition_raw)
+        if items_raw is not None:
+            parse_items(self.structures, items_raw)
 
     def _parse_palette(self, buf: bytes) -> list[list[dict]]:
         pos = 0
@@ -137,7 +150,8 @@ class Reader:
             chunk_count, = struct.unpack_from("<I", buf, pos)
             pos += 4
             entry = {"name": name, "min": min_xyz, "size": size, "cells": cells,
-                     "flags": flags, "flat": None, "chunks": []}
+                     "flags": flags, "flat": None, "chunks": [],
+                     "edition": 0, "edition_version": 0, "source_pack": "", "containers": []}
             if flags & 1:
                 pack_delta, pos = varint(buf, pos)
                 offset, pos = varint(buf, pos)

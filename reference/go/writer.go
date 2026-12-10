@@ -10,7 +10,6 @@ import (
     "bytes"
     "compress/flate"
     "encoding/binary"
-    "fmt"
     "hash/crc32"
     "os"
 )
@@ -43,13 +42,17 @@ type WriterBlockEntity struct {
 
 // WriterStructure 写入一个结构所需的数据。
 type WriterStructure struct {
-    Name          string
-    Min           [3]int32
-    Size          [3]int32
-    Palette       []WriterPaletteItem
-    Grid          []int32
-    Liquids       [][2]uint32
-    BlockEntities []WriterBlockEntity
+    Name           string
+    Min            [3]int32
+    Size           [3]int32
+    Palette        []WriterPaletteItem
+    Grid           []int32
+    Liquids        [][2]uint32
+    BlockEntities  []WriterBlockEntity
+    Edition        uint8
+    EditionVersion uint32
+    SourcePack     string
+    Containers     []Container
 }
 
 func isAirName(name string) bool {
@@ -99,113 +102,17 @@ func floor16(v int32) int32 {
 }
 
 type normalizedStructure struct {
-    name     string
-    min      [3]int32
-    size     [3]int32
-    palette  []WriterPaletteItem
-    grid     []int32
-    liquids  [][2]uint32
-    entities []WriterBlockEntity
-}
-
-func normalize(structure WriterStructure) (normalizedStructure, error) {
-    if len(structure.Palette) == 0 {
-        return normalizedStructure{}, fmt.Errorf("palette is empty")
-    }
-    size := structure.Size
-    volume := int(size[0]) * int(size[1]) * int(size[2])
-    grid := structure.Grid
-    if len(grid) == 0 {
-        grid = make([]int32, volume)
-        for i := range grid {
-            grid[i] = -1
-        }
-    }
-    if len(grid) != volume {
-        return normalizedStructure{}, fmt.Errorf("grid length %d != volume %d", len(grid), volume)
-    }
-    airIndex := -1
-    for i, item := range structure.Palette {
-        if isAirName(item.Name) {
-            airIndex = i
-            break
-        }
-    }
-    if airIndex < 0 {
-        airIndex = 0
-    }
-    remap := make([]int32, len(structure.Palette))
-    ordered := []WriterPaletteItem{structure.Palette[airIndex]}
-    for i, item := range structure.Palette {
-        if i == airIndex {
-            continue
-        }
-        remap[i] = int32(len(ordered))
-        ordered = append(ordered, item)
-    }
-    out := make([]int32, volume)
-    for i, value := range grid {
-        if value < 0 || int(value) >= len(structure.Palette) || int(value) == airIndex {
-            out[i] = -1
-        } else {
-            out[i] = remap[value]
-        }
-    }
-    return normalizedStructure{
-        name: structure.Name, min: structure.Min, size: size,
-        palette: ordered, grid: out,
-        liquids: structure.Liquids, entities: structure.BlockEntities,
-    }, nil
-}
-
-func encodeChunk(ids []int32, dims [3]uint8) []byte {
-    unique := map[int32]uint16{}
-    local := make([]uint16, len(ids))
-    for i, value := range ids {
-        if _, ok := unique[value]; !ok {
-            unique[value] = uint16(len(unique))
-        }
-        local[i] = unique[value]
-    }
-    uniform := len(unique) == 1
-    out := []byte{0}
-    if !uniform {
-        out[0] = 1
-    }
-    out = append(out, dims[0], dims[1], dims[2])
-    if uniform {
-        for value := range unique {
-            out = appendU32(out, uint32(value))
-        }
-        return out
-    }
-    table := make([]int32, len(unique))
-    for value, index := range unique {
-        table[index] = value
-    }
-    out = appendU16(out, uint16(len(table)))
-    for _, value := range table {
-        out = appendVarint(out, uint32(value))
-    }
-    width := uint8(1)
-    for (1 << width) < len(table) {
-        width++
-    }
-    out = append(out, width)
-    acc, bits := uint32(0), uint(0)
-    for _, value := range local {
-        acc |= uint32(value) << bits
-        bits += uint(width)
-        for bits >= 8 {
-            out = append(out, byte(acc))
-            acc >>= 8
-            bits -= 8
-        }
-    }
-    if bits > 0 {
-        out = append(out, byte(acc))
-    }
-    return out
+    name           string
+    min            [3]int32
+    size           [3]int32
+    palette        []WriterPaletteItem
+    grid           []int32
+    liquids        [][2]uint32
+    entities       []WriterBlockEntity
+    edition        uint8
+    editionVersion uint32
+    sourcePack     string
+    containers     []Container
 }
 
 // WriteSgpk 写一个 .sgpk 文件，返回文件字节数。
@@ -367,12 +274,20 @@ func WriteSgpk(path string, structures []WriterStructure) (int, error) {
         crc    uint32
         offset uint64
     }
+    editionRaw, itemsRaw, anyEdition, anyItems := encodeExtrasRaw(normalized)
+
     sections := []*section{{typ: 1, raw: manifest}, {typ: 2, raw: paletteRaw}}
     if anyLiquid {
         sections = append(sections, &section{typ: 6, raw: liquidRaw})
     }
     if anyEntity {
         sections = append(sections, &section{typ: 7, raw: entityRaw})
+    }
+    if anyEdition {
+        sections = append(sections, &section{typ: 8, raw: editionRaw})
+    }
+    if anyItems {
+        sections = append(sections, &section{typ: 9, raw: itemsRaw})
     }
     for _, pack := range packs {
         sections = append(sections, &section{typ: 4, raw: pack})

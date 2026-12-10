@@ -306,9 +306,17 @@ FormatError writeSgpk(std::filesystem::path const& path, std::span<StructureInpu
 
     parts::ExtraSections extras;
     if (!parts::encodeExtras(structures, extras, error.message)) return error;
+    if (!hasContent(options.mask, ContentMask::BlockEntities)) {
+        extras.blockEntity.clear();
+        extras.anyBlockEntity = false;
+    }
+    if (!hasContent(options.mask, ContentMask::Items)) {
+        extras.items.clear();
+        extras.anyItems = false;
+    }
 
     std::vector<Section> sections;
-    sections.reserve(packs.size() + 2);
+    sections.reserve(packs.size() + 4);
     sections.push_back(Section{SectionType::Manifest, {}, manifest.size()});
     if (!deflateInto(manifest, sections.back(), error)) return error;
     sections.push_back(Section{SectionType::Palette, {}, paletteRaw.size()});
@@ -320,6 +328,14 @@ FormatError writeSgpk(std::filesystem::path const& path, std::span<StructureInpu
     if (extras.anyBlockEntity) {
         sections.push_back(Section{SectionType::BlockEntity, {}, extras.blockEntity.size()});
         if (!deflateInto(extras.blockEntity, sections.back(), error)) return error;
+    }
+    if (extras.anyEdition) {
+        sections.push_back(Section{SectionType::Edition, {}, extras.edition.size()});
+        if (!deflateInto(extras.edition, sections.back(), error)) return error;
+    }
+    if (extras.anyItems) {
+        sections.push_back(Section{SectionType::Items, {}, extras.items.size()});
+        if (!deflateInto(extras.items, sections.back(), error)) return error;
     }
     for (auto const& raw : packs) {
         Section section{SectionType::Pack, {}, raw.size()};

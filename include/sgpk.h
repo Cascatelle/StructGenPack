@@ -40,7 +40,19 @@ typedef struct sgpk_palette_item {
     const sgpk_state* states;      /* 归 reader 所有 */
 } sgpk_palette_item;
 
+/* 内容掩码：控制加载/保存哪些可选内容。方块始终加载。 */
+#define SGPK_CONTENT_BLOCKS          (1u << 0)
+#define SGPK_CONTENT_BLOCK_ENTITIES  (1u << 1)
+#define SGPK_CONTENT_ITEMS           (1u << 2)
+#define SGPK_CONTENT_ENTITIES        (1u << 3)
+#define SGPK_CONTENT_DEFAULT         (SGPK_CONTENT_BLOCKS | SGPK_CONTENT_BLOCK_ENTITIES | SGPK_CONTENT_ITEMS)
+#define SGPK_CONTENT_ALL             (SGPK_CONTENT_DEFAULT | SGPK_CONTENT_ENTITIES)
+
 /* 打开文件。成功返回句柄；失败返回 NULL，并把错误写入 *out_error（可为 NULL）。 */
+/* 带内容掩码打开；旧 sgpk_open 等价于 SGPK_CONTENT_DEFAULT。 */
+sgpk_reader* sgpk_open_ex(const char* path, uint32_t content_mask, const char** out_error);
+/* 文件里实际加载的内容位。 */
+uint32_t     sgpk_content_mask(const sgpk_reader* reader);
 sgpk_reader* sgpk_open(const char* path, const char** out_error);
 void         sgpk_close(sgpk_reader* reader);
 
@@ -122,9 +134,73 @@ sgpk_writer* sgpk_writer_create(const char* path, const char** out_error);
 int          sgpk_writer_add(sgpk_writer* writer, const sgpk_structure_input* structure,
                              const char** out_error);
 int          sgpk_writer_finish(sgpk_writer* writer, const char** out_error);
+/* 写入掩码：关闭某类内容后，即使结构体里填了也不写。默认 SGPK_CONTENT_ALL。 */
+void         sgpk_writer_set_content_mask(sgpk_writer* writer, uint32_t content_mask);
 void         sgpk_writer_destroy(sgpk_writer* writer);
 const char*  sgpk_writer_last_error(const sgpk_writer* writer);
 uint64_t     sgpk_writer_bytes(const sgpk_writer* writer);
+
+
+/* ───────────────────────── 1.2：版本方言与容器物品（读取） ───────────────────────── */
+
+typedef enum sgpk_edition {
+    SGPK_EDITION_UNKNOWN = 0,
+    SGPK_EDITION_JAVA    = 1,
+    SGPK_EDITION_BEDROCK = 2,
+} sgpk_edition;
+
+/* 物品视图：id / data 归 reader 所有；写入时指针内容会被复制。 */
+typedef struct sgpk_item {
+    uint32_t       slot;
+    const char*    id;
+    uint16_t       count;
+    uint16_t       damage;
+    const uint8_t* data;
+    uint32_t       data_size;
+} sgpk_item;
+
+uint8_t     sgpk_structure_edition(const sgpk_reader* reader, size_t structure_index);
+uint32_t    sgpk_structure_edition_version(const sgpk_reader* reader, size_t structure_index);
+const char* sgpk_structure_source_pack(const sgpk_reader* reader, size_t structure_index);
+
+size_t sgpk_container_count(const sgpk_reader* reader, size_t structure_index);
+/* 取第 index 个容器：cell 与物品数。 */
+int sgpk_container_at(const sgpk_reader* reader, size_t structure_index, size_t index,
+                      uint64_t* cell, uint32_t* item_count);
+/* 取容器里的第 item_index 个物品。 */
+int sgpk_container_item_at(const sgpk_reader* reader, size_t structure_index, size_t container_index,
+                           size_t item_index, sgpk_item* out);
+
+/* ───────────────────────── 1.2：写入扩展（不改变旧结构体） ───────────────────────── */
+
+typedef struct sgpk_container_input {
+    uint64_t        cell;
+    uint32_t        item_count;
+    const sgpk_item* items;
+} sgpk_container_input;
+
+typedef struct sgpk_structure_input_ex {
+    /* 与 sgpk_structure_input 相同的前缀 */
+    const char*       name;
+    int32_t           min[3];
+    int32_t           size[3];
+    uint32_t          palette_count;
+    const sgpk_palette_item* palette;
+    const int32_t*    grid;
+    uint32_t          liquid_count;
+    const sgpk_liquid* liquids;
+    uint32_t          block_entity_count;
+    const sgpk_block_entity* block_entities;
+    /* 1.2 扩展 */
+    uint8_t           edition;          /* sgpk_edition */
+    uint32_t          edition_version;
+    const char*       source_pack;      /* 可为 NULL */
+    uint32_t          container_count;
+    const sgpk_container_input* containers;
+} sgpk_structure_input_ex;
+
+int sgpk_writer_add_ex(sgpk_writer* writer, const sgpk_structure_input_ex* structure,
+                       const char** out_error);
 
 /* 版本信息（便于 FFI 绑定自检）。 */
 uint32_t sgpk_format_major(void);

@@ -1,4 +1,4 @@
-# SGPK 格式规范（1.1）
+# SGPK 格式规范（1.2）
 
 SGPK 是单文件、可随机访问的投影/结构存档格式：一个文件里可以封存多个结构，
 每个结构由若干「包（pack）」组成，结构内部按 16³ 区块记录编码，读端可以只解码需要的部分。
@@ -34,7 +34,7 @@ header 的 64 字节：
 |---:|---:|---|---|
 | 0 | 4 | magic | `SGPK` |
 | 4 | 2 | major | 当前 `1` |
-| 6 | 2 | minor | 当前 `1` |
+| 6 | 2 | minor | 当前 `2` |
 | 8 | 4 | headerSize | 固定 64 |
 | 12 | 4 | flags | 保留，0 |
 | 16 | 8 | fileSize | 整个文件字节数 |
@@ -72,9 +72,11 @@ header 的 64 字节：
 | 4 | pack | 区块记录/整条记录的字节流，可有多段 |
 | 6 | liquid | 附加层（水/岩浆），可选 |
 | 7 | blockEntity | 方块实体原始 NBT，可选 |
+| 8 | edition | 版本方言（Java/基岩）与来源，可选 |
+| 9 | items | 容器物品的结构化列表，可选 |
 
 读取端按段表顺序收集 type 4 段作为 pack 0、1、2…；manifest 中的 pack 下标即这个顺序。
-没有 liquid / blockEntity 段时视为对应列表为空。
+没有 liquid / blockEntity / edition / items 段时视为对应数据为空（Unknown / 无物品）。
 
 ## 4. manifest（type 1）
 
@@ -227,7 +229,50 @@ per entry:
 
 `cell` 越界或 `paletteId` 超出调色板视为文件损坏。
 
-## 10. 写端策略（非强制）
+## 10. 版本方言（type 8）
+
+可选段，按结构顺序，每个结构：
+
+```text
+u8  edition          // 0=unknown, 1=java, 2=bedrock
+u8  flags            // bit0=带 editionVersion；bit1=带 sourcePack
+if flags & 1:
+    u32 editionVersion
+if flags & 2:
+    shortstring sourcePack
+```
+
+- 段缺失 = 所有结构 `edition=unknown`。
+- `editionVersion`：Java 写 `MinecraftDataVersion`（如 4790）；基岩写方块调色板 `version`
+  （如 18168865）。用于选择映射表与解释物品附加数据。
+- `sourcePack`：addon/mod 包名，仅作来源标记，不要求目标端安装同名包。
+- 该段不改变 palette 语义；读取端按 edition 解释方块 ID/状态与方块实体 NBT。
+
+## 11. 容器物品（type 9）
+
+可选段，按结构顺序，只记录容器方块里的物品：
+
+```text
+per structure:
+    u32 containerCount
+    per container:
+        varint cell          // 结构线性下标
+        u32    itemCount
+        per item:
+            varint slot      // 0xFFFF = 无槽位
+            shortstring itemId
+            u16 count
+            u16 damage       // 0xFFFF = 未知/不适用
+            varint dataLen
+            u8 data[dataLen] // edition 原生物品附加 NBT
+```
+
+- `data` 的字节格式由 `edition + editionVersion` 决定（Java 大端 NBT，基岩小端 NBT）。
+- 该段是与方块实体段（type 7）并行的结构化视图，不要求与 BE 原始 NBT 逐字节一致。
+- 读取端优先使用 items 段；缺失时可以自行解析 BE NBT，但格式库不提供通用 NBT 解释。
+- `cell` 越界视为文件损坏。
+
+## 12. 写端策略（非强制）
 
 规范只约束字节格式，不强制编码选择。当前 C++/参考实现的选择：
 
@@ -239,7 +284,7 @@ per entry:
 
 读端不得依赖以上选择，只能按记录头解释。
 
-## 11. 规模与限制
+## 13. 规模与限制
 
 | 项 | 限制 |
 |---|---|
@@ -250,11 +295,18 @@ per entry:
 | 位打包 width | 1..16 |
 | 压缩 bomb 防护 | 段 rawSize 与解压结果比对 |
 
-## 12. 版本历史
+## 14. 版本历史
 
 - **1.0**：header/段表/manifest/调色板/均匀-位打包-RLE-列式 RLE/包内引用/多包。
 - **1.1**：区块记录带裁剪尺寸 `dx,dy,dz`；结构级整条模式（mode 5）；稀疏（6）与全局位打包（7）；
   附加层段（6）与方块实体段（7）。
+- **1.2**：新增可选段 `edition`（8，版本方言）与 `items`（9，容器物品）；
+  原有 header/manifest/palette/pack/区块记录格式不变。
 
-同一次版本内新增的段/模式都设计为「旧读取端可以拒绝、新读取端可以忽略缺失」；
-主版本变化才会改变已有结构的语义。
+兼容规则：
+
+- 主版本只在**破坏性变更**时增加；读取端只拒绝不同主版本。
+- 次版本只做增量扩展：新增可选段或新模式。读取端**必须接受更高 minor**，
+  忽略不认识的段类型；不得因为 minor 更高而拒绝文件。
+- manifest、palette、pack 与既有区块模式的字节格式保持稳定；新能力通过段的存在性启用，
+  而不是靠版本号做功能开关。

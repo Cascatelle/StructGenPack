@@ -50,13 +50,15 @@ bool Reader::decodeChunk(ChunkRef const& ref, std::vector<std::uint32_t>& ids, s
     return decodeChunkBody(pack.data() + offset, pack.size() - offset, ids, dx, dy, dz);
 }
 
-FormatError Reader::open(std::filesystem::path const& path) {
+FormatError Reader::open(std::filesystem::path const& path, ReadOptions options) {
     FormatError error;
     mFile.clear();
     mManifest.clear();
     mPacks.clear();
     mPalettes.clear();
     mStructures.clear();
+    auto const requestedMask = options.mask;
+    mContentMask = ContentMask::Blocks; // 方块是基础内容，始终加载
     if (!readWholeFile(path, mFile, error)) {
         return error;
     }
@@ -117,11 +119,15 @@ FormatError Reader::open(std::filesystem::path const& path) {
     std::vector<std::uint8_t> paletteRaw;
     std::vector<std::uint8_t> liquidRaw;
     std::vector<std::uint8_t> blockEntityRaw;
+    std::vector<std::uint8_t> editionRaw;
+    std::vector<std::uint8_t> itemsRaw;
     std::vector<std::vector<std::uint8_t>> packRaw;
     bool haveManifest = false;
     bool havePalette  = false;
     bool haveLiquid   = false;
     bool haveBlockEntity = false;
+    bool haveEdition = false;
+    bool haveItems   = false;
     for (std::uint32_t index = 0; index < sectionCount; ++index) {
         Cursor cursor(mFile.data() + kHeaderSize + static_cast<std::size_t>(kSectionEntrySize) * index,
                       kSectionEntrySize);
@@ -162,8 +168,20 @@ FormatError Reader::open(std::filesystem::path const& path) {
             haveLiquid    = true;
             break;
         case SectionType::BlockEntity:
-            blockEntityRaw   = std::move(decoded);
-            haveBlockEntity  = true;
+            if (hasContent(requestedMask, ContentMask::BlockEntities)) {
+                blockEntityRaw  = std::move(decoded);
+                haveBlockEntity = true;
+            }
+            break;
+        case SectionType::Edition:
+            editionRaw    = std::move(decoded);
+            haveEdition   = true;
+            break;
+        case SectionType::Items:
+            if (hasContent(requestedMask, ContentMask::Items)) {
+                itemsRaw  = std::move(decoded);
+                haveItems = true;
+            }
             break;
         case SectionType::Pack:
             packRaw.push_back(std::move(decoded));
@@ -188,9 +206,23 @@ FormatError Reader::open(std::filesystem::path const& path) {
         error.message = "SGPK 附加层段解析失败";
         return error;
     }
-    if (haveBlockEntity && !parseBlockEntities(blockEntityRaw)) {
-        error.message = "SGPK 方块实体段解析失败";
+    if (haveBlockEntity) {
+        if (!parseBlockEntities(blockEntityRaw)) {
+            error.message = "SGPK 方块实体段解析失败";
+            return error;
+        }
+        mContentMask = mContentMask | ContentMask::BlockEntities;
+    }
+    if (haveEdition && !parseEditions(editionRaw)) {
+        error.message = "SGPK 版本方言段解析失败";
         return error;
+    }
+    if (haveItems) {
+        if (!parseItems(itemsRaw)) {
+            error.message = "SGPK 容器物品段解析失败";
+            return error;
+        }
+        mContentMask = mContentMask | ContentMask::Items;
     }
     return error;
 }
@@ -225,6 +257,29 @@ BlockEntityView Reader::blockEntityAt(std::size_t structureIndex, std::size_t in
     if (index >= entities.size()) return {};
     auto const& entity = entities[index];
     return BlockEntityView{entity.cell, {entity.nbt.data(), entity.nbt.size()}};
+}
+
+Edition Reader::edition(std::size_t structureIndex) const noexcept {
+    return structureIndex < mStructures.size() ? mStructures[structureIndex].edition : Edition::Unknown;
+}
+
+std::uint32_t Reader::editionVersion(std::size_t structureIndex) const noexcept {
+    return structureIndex < mStructures.size() ? mStructures[structureIndex].editionVersion : 0;
+}
+
+std::string const& Reader::sourcePack(std::size_t structureIndex) const noexcept {
+    static std::string const empty;
+    return structureIndex < mStructures.size() ? mStructures[structureIndex].sourcePack : empty;
+}
+
+std::size_t Reader::containerCount(std::size_t structureIndex) const noexcept {
+    return structureIndex < mStructures.size() ? mStructures[structureIndex].containers.size() : 0;
+}
+
+Container const* Reader::containerAt(std::size_t structureIndex, std::size_t index) const noexcept {
+    if (structureIndex >= mStructures.size()) return nullptr;
+    auto const& containers = mStructures[structureIndex].containers;
+    return index < containers.size() ? &containers[index] : nullptr;
 }
 
 FormatError Reader::decode(std::size_t index, std::vector<std::int32_t>& grid) const {
