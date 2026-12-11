@@ -10,6 +10,7 @@ SGPK 是面向 Minecraft 投影与结构的单文件存档格式，本目录是�
 | 用 Python / JS / Rust / Go | [多语言绑定](bindings.md) |
 | 自己实现一个解析器 / 做格式检查 | [格式规范](format.md) |
 | 看文件里各段长什么样 | [格式规范](format.md) 的「文件布局」「段」章节 |
+| 与 `.mcstructure` / `.litematic` 比有什么优势 | [README：为什么用 SGPK](../README.md) |
 
 ## 页面
 
