@@ -45,6 +45,7 @@ if (sgpk_load("demo.sgpk", 0, &data, &error) == 0) {
 | C ABI | `include/sgpk.h`：读取、写入、一次性读取、内容掩码、edition/items、附加层/方块实体 |
 | 多语言 | `reference/`：Python / JavaScript / Rust / Go 的参考读写实现 |
 | 预编译库 | `prebuilt/windows-x64/`：自包含 `sgpk.lib` + 头文件 + 校验和 |
+| 转换器 | [SGPKConvert/](SGPKConvert/README.md)：Java → 基岩方块层独立可执行转换器（构建时链接外部 StructGen） |
 
 ## 从这里开始
 
@@ -131,7 +132,7 @@ SGPK 的格式设计允许按结构/区块定位：
 ### 5. 版本方言与内容分层
 
 基岩格式只能表达基岩方块；Java 格式只能表达 Java 方块。跨版本转换通常需要第三方
-工具先解析 NBT，再按映射表重建。
+工具先解析 NBT，再按映射表重建；本仓库的 `SGPKConvert/` 是其中一个独立转换器示例。
 
 SGPK 把版本信息放进结构级 `edition` 段，并分别保存：
 
