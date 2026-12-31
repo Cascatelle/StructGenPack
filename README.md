@@ -63,25 +63,6 @@ if (sgpk_load("demo.sgpk", 0, &data, &error) == 0) {
 - **示例**：[examples/sample.sgpk](examples/sample.sgpk)（两个结构，含偏移结构）
 - **文档索引**：[docs/README.md](docs/README.md)
 
-## 性能实测（1.5.0）
-
-同一台 Windows x64 Release 机器（xmake 3.1.1、MSVC）上，固定种子生成 8,847,360 格
-（320×96×288）地形与高熵结构；地形写入 `packTarget=64 KiB`，文件热缓存，每种模式独立进程。
-表内为旧接口路径与 1.5 新接口路径的实测对比：
-
-| 场景 | 旧接口路径 | 1.5 新接口路径 |
-|---|---:|---:|
-| 8M 格地形写入 | 109.9 ms / 峰值 105.7 MB | 85.1 ms / 峰值 39.0 MB |
-| 4.98 MB 高熵文件打开 | 31.4 ms | 0.20 ms |
-| 8M 格整网格解码 | 109.7 ms / 77.6 MB | 80.0 ms / 77.6 MB |
-| 8M 格 `visitChunks` | - | 45.5 ms / 43.8 MB |
-
-地形写入两端输出均为 1770 B。打开场景的差距来自新 `Archive` 不读取、不解压未请求的
-pack；`visitChunks` 不生成整结构 `int32` 网格，峰值内存比 `decode` 低约 33.8 MB。
-回归结果为 `sgpk_selftest` 41 项、`sgpk_cabi_test` 28 项全部通过。基准源码见
-`tests/sgpk_bench.cpp`，完整环境、方法与验证边界见
-[1.5 实施与基准结果](docs/design/api-performance-results.md)。
-
 ## 为什么用 SGPK（对比 `.mcstructure` / `.litematic`）
 
 SGPK 不是「又一个 NBT 结构文件」，而是为**投影库、转换工具和跨语言服务**设计的容器格式。
