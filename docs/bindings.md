@@ -115,7 +115,7 @@ write_sgpk("out.sgpk", [{
 ```
 
 JS 的 `Reader` 返回 `entry.edition` / `editionVersion` / `sourcePack` / `containers`，
-`writeSgpk` 接受同名字段（`date`/`data` 用 Buffer/Uint8Array）。
+`writeSgpk` 接受同名字段（`data` 用 Buffer/Uint8Array；JS 写入端没有 `date` 字段）。
 
 ## 自己写绑定
 

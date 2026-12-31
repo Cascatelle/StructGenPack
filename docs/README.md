@@ -1,5 +1,7 @@
 # SGPK 文档
 
+**简体中文** | [English](en/README.md) | [日本語](ja/README.md) | [한국어](ko/README.md)
+
 SGPK 是面向 Minecraft 投影与结构的单文件存档格式，本目录是它的规范与 API 文档。
 
 ## 阅读路线

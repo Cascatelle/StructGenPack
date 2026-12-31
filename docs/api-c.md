@@ -268,7 +268,7 @@ sgpk_archive_writer_close(writer);
 
 ```c
 uint32_t    sgpk_format_major(void);   /* 1 */
-uint32_t    sgpk_format_minor(void);   /* 1 */
+uint32_t    sgpk_format_minor(void);   /* 2 */
 const char* sgpk_version_string(void); /* "SGPK 1.5.0" */
 ```
 

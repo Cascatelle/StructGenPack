@@ -1,5 +1,7 @@
 # StructGenPack（SGPK）
 
+**简体中文** | [English](README.en.md) | [日本語](README.ja.md) | [한국어](README.ko.md)
+
 SGPK 是一种面向 **Minecraft 投影与结构** 的单文件存档格式：单文件多结构、分段压缩、
 单结构体积只受 64 位计数与内存限制；同时提供一个不依赖 Minecraft 服务端的 C++ 静态库
 与稳定 C ABI，让 C / C++ / Python / JavaScript / Rust / Go 都能读写同一种 `.sgpk` 文件。
@@ -92,7 +94,7 @@ SGPK 的 manifest 按结构记录 `name` / `min` / `size` / `cells` / `flags` / 
 
 ### 2. 压缩：分段 deflate + 数据相关模式
 
-- `.mcstructure` 是****，每个格未压缩的 NBT子按调色板下标存 32 位整数；体积随格数线性膨胀。
+- `.mcstructure` 是**未压缩 NBT**：每个格按调色板下标存 32 位整数；体积随格数线性膨胀。
 - `.litematic` 是**整文件 gzip**，压缩前需要把全部 region 的 NBT 解出来；压缩率依赖
   gzip 对整条字节流的匹配能力。
 - SGPK 写入端按未压缩字节数自动切包（默认 1 MiB），**每个包独立 raw deflate**；
