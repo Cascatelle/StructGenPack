@@ -60,6 +60,27 @@ if (sgpk_load("demo.sgpk", 0, &data, &error) == 0) {
 - **Examples**: [examples/sample.sgpk](examples/sample.sgpk) (two structures, including an offset structure)
 - **Documentation index**: [docs/README.md](docs/en/README.md)
 
+## Measured Performance (1.5.0)
+
+On the same Windows x64 Release machine (xmake 3.1.1, MSVC), fixed-seed fixtures generate
+8,847,360 cells (320×96×288) of terrain and a high-entropy structure; terrain writes use
+`packTarget=64 KiB`, the file cache is warm, and each mode runs in a separate process.
+The table compares the legacy interface path with the 1.5 interface path:
+
+| Scenario | Legacy interface path | 1.5 interface path |
+|---|---:|---:|
+| 8M-cell terrain write | 109.9 ms / peak 105.7 MB | 85.1 ms / peak 39.0 MB |
+| 4.98 MB high-entropy file open | 31.4 ms | 0.20 ms |
+| 8M-cell full-grid decode | 109.7 ms / 77.6 MB | 80.0 ms / 77.6 MB |
+| 8M-cell `visitChunks` | - | 45.5 ms / 43.8 MB |
+
+Both terrain writes produce 1770 B. The open-time gap comes from the new `Archive` not
+reading or inflating unrequested packs; `visitChunks` avoids allocating the full structure
+`int32` grid, with about 33.8 MB lower peak memory than `decode`. Regression: 41 checks in
+`sgpk_selftest` and 28 in `sgpk_cabi_test`, all passing. Benchmark source: `tests/sgpk_bench.cpp`.
+See [1.5 implementation and benchmark results](docs/en/design/api-performance-results.md) for
+the full environment, method, and verification boundaries.
+
 ## Why Use SGPK (Compared to `.mcstructure` / `.litematic`)
 
 SGPK is not "just another NBT structure file"; it is a container format designed for **schematic libraries, conversion tools, and cross-language services**. The comparison below goes item by item by format mechanism; `.mcstructure` is the format used by Bedrock's structure block and structure command, and `.litematic` is the Java schematic archive format.

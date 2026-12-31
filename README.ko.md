@@ -60,6 +60,27 @@ if (sgpk_load("demo.sgpk", 0, &data, &error) == 0) {
 - **예제**: [examples/sample.sgpk](examples/sample.sgpk) (두 구조, 오프셋 구조 포함)
 - **문서 색인**: [docs/ko/README.md](docs/ko/README.md)
 
+## 성능 실측 (1.5.0)
+
+동일한 Windows x64 Release 머신(xmake 3.1.1, MSVC)에서 고정 시드로 8,847,360셀
+(320×96×288) 지형과 고엔트로피 구조를 생성했습니다. 지형 쓰기는 `packTarget=64 KiB`,
+파일 캐시는 웜 상태이며 각 모드마다 별도 프로세스로 실행했습니다. 구 인터페이스 경로와
+1.5 신규 인터페이스 경로의 실측 비교입니다.
+
+| 시나리오 | 구 인터페이스 경로 | 1.5 신규 인터페이스 경로 |
+|---|---:|---:|
+| 8M셀 지형 쓰기 | 109.9 ms / 피크 105.7 MB | 85.1 ms / 피크 39.0 MB |
+| 4.98 MB 고엔트로피 파일 열기 | 31.4 ms | 0.20 ms |
+| 8M셀 전체 그리드 디코딩 | 109.7 ms / 77.6 MB | 80.0 ms / 77.6 MB |
+| 8M셀 `visitChunks` | - | 45.5 ms / 43.8 MB |
+
+지형 쓰기 결과 파일은 양쪽 모두 1770 B입니다. 열기 시간 차이는 새 `Archive`가 요청하지
+않은 pack을 읽거나 압축 해제하지 않기 때문입니다. `visitChunks`는 구조 전체의 `int32`
+그리드를 할당하지 않아 피크 메모리가 `decode`보다 약 33.8 MB 낮습니다. 회귀 테스트는
+`sgpk_selftest` 41개, `sgpk_cabi_test` 28개가 모두 통과했습니다. 벤치마크 소스는
+`tests/sgpk_bench.cpp`이며 전체 환경, 방법, 검증 경계는
+[1.5 구현 및 벤치마크 결과](docs/ko/design/api-performance-results.md)를 참고하세요.
+
 ## SGPK를 쓰는 이유 (`.mcstructure` / `.litematic` 비교)
 
 SGPK는 "또 하나의 NBT 구조 파일"이 아니라 **프로젝션 라이브러리, 변환 도구, 언어 간 서비스**를 위해 설계된 컨테이너 형식입니다. 아래에서 형식 메커니즘별로 항목을 비교합니다. `.mcstructure`는 베드락 에디션의 구조 블록/구조 명령이 사용하는 형식이고, `.litematic`은 Java 에디션의 구조 저장 형식입니다.
