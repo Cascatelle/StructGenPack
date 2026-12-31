@@ -49,3 +49,14 @@ target("sgpk_bench")
     if is_plat("windows") then
         add_syslinks("psapi")
     end
+
+target("sgpk_fixtures_test")
+    set_kind("binary")
+    set_languages("c++20")
+    add_cxflags("/utf-8")
+    add_packages("miniz")
+    add_includedirs("include")
+    add_deps("sgpk")
+    add_files("tests/sgpk_fixtures_test.cpp")
+    local fixture_dir = path.join(os.projectdir(), "tests", "fixtures", "real")
+    add_defines('SGPK_REAL_FIXTURE_DIR="' .. string.gsub(fixture_dir, "\\", "/") .. '"')

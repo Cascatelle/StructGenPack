@@ -60,6 +60,42 @@ if (sgpk_load("demo.sgpk", 0, &data, &error) == 0) {
 - **Examples**: [examples/sample.sgpk](examples/sample.sgpk) (two structures, including an offset structure)
 - **Documentation index**: [docs/README.md](docs/en/README.md)
 
+## Real Format Comparison (`.litematic` / `.sgpk` / `.mcstructure`)
+
+Five real `.litematic` samples, totaling 68,245,858 cells and 1,805,948 non-air blocks. Only the block layer is converted; one `.litematic` region is written as one SGPK structure. `.mcstructure` can only hold a single structure, so multi-region samples are split into multiple files by region. Same machine, Windows x64 Release, warm file cache, each metric repeated 3 times.
+
+Size (bytes):
+
+| Sample | Cells | Source `.litematic` | Re-encoded `.litematic` (blocks only) | `.sgpk` | `.mcstructure` |
+|---|---:|---:|---:|---:|---:|
+| 末地大厅-天狼星空间站 | 22106644 | 412883 | 405243 | 179665 | 88504276 |
+| 「束星港」-+无刷沙机版 | 37922586 | 830305 | 805525 | 434134 | 151775377 |
+| Grandcypher | 5899188 | 552595 | 562871 | 466749 | 24621440 |
+| 霜冠王城-Java-1.20.1 | 2260992 | 88885 | 87160 | 62353 | 9050696 |
+| 220种全自动分类物品 | 56448 | 38266 | 4379 | 3874 | 239552 |
+
+Read (ms, parse/open + decode/traverse):
+
+| Sample | `.litematic` | `.sgpk` | `.mcstructure` |
+|---|---:|---:|---:|
+| 末地大厅-天狼星空间站 | 185.5 | 42.1 | N/A |
+| 「束星港」-+无刷沙机版 | 328.3 | 70.2 | N/A |
+| Grandcypher | 97.1 | 19.5 | 2654.3 |
+| 霜冠王城-Java-1.20.1 | 16.7 | 6.2 | 1315.9 |
+| 220种全自动分类物品 | 33.1 | 0.41 | 32.4 |
+
+Write (ms, including output file writes; multi-region samples are the sum per region):
+
+| Sample | `.litematic` | `.sgpk` | `.mcstructure` |
+|---|---:|---:|---:|
+| 末地大厅-天狼星空间站 | 525.6 | 172.5 | 13543.8 |
+| 「束星港」-+无刷沙机版 | 923.6 | 319.8 | 24280.1 |
+| Grandcypher | 273.2 | 212.1 | 3246.9 |
+| 霜冠王城-Java-1.20.1 | 70.7 | 43.2 | 1395.2 |
+| 220种全自动分类物品 | 3.04 | 6.39 | 35.8 |
+
+The two samples with more than 16 million cells trigger the NBT list limit in the current `.mcstructure` reader, so their read time is recorded as N/A, but their file writes and sizes were measured normally. The original `.litematic` may contain data beyond the block layer; the re-encoded `.litematic` (blocks only) is the fair baseline. Fixtures are listed in [tests/fixtures/real/README.md](tests/fixtures/real/README.md); the full methodology and limits are in [1.5 implementation and benchmark results](docs/en/design/api-performance-results.md).
+
 ## Why Use SGPK (Compared to `.mcstructure` / `.litematic`)
 
 SGPK is not "just another NBT structure file"; it is a container format designed for **schematic libraries, conversion tools, and cross-language services**. The comparison below goes item by item by format mechanism; `.mcstructure` is the format used by Bedrock's structure block and structure command, and `.litematic` is the Java schematic archive format.

@@ -63,6 +63,47 @@ if (sgpk_load("demo.sgpk", 0, &data, &error) == 0) {
 - **示例**：[examples/sample.sgpk](examples/sample.sgpk)（两个结构，含偏移结构）
 - **文档索引**：[docs/README.md](docs/README.md)
 
+## 真实格式对比（`.litematic` / `.sgpk` / `.mcstructure`）
+
+5 个真实 `.litematic` 样本，共 68,245,858 格、1,805,948 个非空气方块。只转换方块层，
+一个 `.litematic` region 写成一个 SGPK structure；`.mcstructure` 只能单结构，因此多 region
+样本按 region 拆成多个文件。同机 Windows x64 Release、热文件缓存，每个指标重复 3 次。
+
+体积（bytes）：
+
+| 样本 | 格数 | 源 `.litematic` | 重编码 `.litematic`（仅方块） | `.sgpk` | `.mcstructure` |
+|---|---:|---:|---:|---:|---:|
+| 末地大厅-天狼星空间站 | 22106644 | 412883 | 405243 | 179665 | 88504276 |
+| 「束星港」-+无刷沙机版 | 37922586 | 830305 | 805525 | 434134 | 151775377 |
+| Grandcypher | 5899188 | 552595 | 562871 | 466749 | 24621440 |
+| 霜冠王城-Java-1.20.1 | 2260992 | 88885 | 87160 | 62353 | 9050696 |
+| 220种全自动分类物品 | 56448 | 38266 | 4379 | 3874 | 239552 |
+
+读取（ms，解析/打开 + 解码/遍历）：
+
+| 样本 | `.litematic` | `.sgpk` | `.mcstructure` |
+|---|---:|---:|---:|
+| 末地大厅-天狼星空间站 | 185.5 | 42.1 | N/A |
+| 「束星港」-+无刷沙机版 | 328.3 | 70.2 | N/A |
+| Grandcypher | 97.1 | 19.5 | 2654.3 |
+| 霜冠王城-Java-1.20.1 | 16.7 | 6.2 | 1315.9 |
+| 220种全自动分类物品 | 33.1 | 0.41 | 32.4 |
+
+写入（ms，包含输出文件写入；多 region 样本为逐 region 总和）：
+
+| 样本 | `.litematic` | `.sgpk` | `.mcstructure` |
+|---|---:|---:|---:|
+| 末地大厅-天狼星空间站 | 525.6 | 172.5 | 13543.8 |
+| 「束星港」-+无刷沙机版 | 923.6 | 319.8 | 24280.1 |
+| Grandcypher | 273.2 | 212.1 | 3246.9 |
+| 霜冠王城-Java-1.20.1 | 70.7 | 43.2 | 1395.2 |
+| 220种全自动分类物品 | 3.04 | 6.39 | 35.8 |
+
+两个超过 1,600 万格的样本在当前 `.mcstructure` 读取器上触发 NBT 列表上限，读取记为 N/A，
+但文件写出和体积已正常统计。原始 `.litematic` 可能包含方块层以外的数据，重编码
+`.litematic`（仅方块）才是公平基线。夹具见 [tests/fixtures/real/README.md](tests/fixtures/real/README.md)，
+完整方法与边界见 [1.5 实施与基准结果](docs/design/api-performance-results.md)。
+
 ## 为什么用 SGPK（对比 `.mcstructure` / `.litematic`）
 
 SGPK 不是「又一个 NBT 结构文件」，而是为**投影库、转换工具和跨语言服务**设计的容器格式。
