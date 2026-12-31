@@ -261,6 +261,6 @@ uint32_t sgpk_format_minor(void) {
     return sgpk::kVersionMinor;
 }
 
-const char* sgpk_version_string(void) { return "SGPK 1.4.0"; }
+const char* sgpk_version_string(void) { return "SGPK 1.5.0"; }
 
 } // extern "C"

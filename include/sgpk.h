@@ -202,6 +202,192 @@ typedef struct sgpk_structure_input_ex {
 int sgpk_writer_add_ex(sgpk_writer* writer, const sgpk_structure_input_ex* structure,
                        const char** out_error);
 
+/* ───────────────────────── C ABI v2：归档与按需视图 ───────────────────────── */
+
+#define SGPK_ARCHIVE_ABI_VERSION 2u
+#define SGPK_ARCHIVE_OK 0
+#define SGPK_ARCHIVE_INVALID_ARGUMENT 1
+#define SGPK_ARCHIVE_NOT_FOUND 2
+#define SGPK_ARCHIVE_CONTENT_NOT_REQUESTED 3
+#define SGPK_ARCHIVE_IO 4
+#define SGPK_ARCHIVE_CORRUPT 5
+#define SGPK_ARCHIVE_UNSUPPORTED_VERSION 6
+#define SGPK_ARCHIVE_OUT_OF_MEMORY 7
+
+typedef int32_t sgpk_status;
+
+typedef struct sgpk_error {
+    int32_t  code;
+    char     message[256];
+    uint64_t file_offset;
+    size_t   structure;
+} sgpk_error;
+
+typedef struct sgpk_string_view {
+    const char* data;
+    size_t      size;
+} sgpk_string_view;
+
+typedef struct sgpk_state_view {
+    sgpk_string_view key;
+    sgpk_string_view value;
+    uint8_t          type;
+} sgpk_state_view;
+
+typedef struct sgpk_palette_view {
+    sgpk_string_view         name;
+    const sgpk_state_view*   states;
+    size_t                   state_count;
+} sgpk_palette_view;
+
+typedef struct sgpk_palette_span {
+    const sgpk_palette_view* items;
+    size_t                   count;
+} sgpk_palette_span;
+
+typedef struct sgpk_structure_info_view {
+    sgpk_string_view name;
+    int32_t          min[3];
+    int32_t          size[3];
+    uint64_t         cells;
+    uint32_t         chunks;
+} sgpk_structure_info_view;
+
+typedef struct sgpk_structure_meta {
+    uint8_t          edition;
+    uint32_t         edition_version;
+    sgpk_string_view source_pack;
+} sgpk_structure_meta;
+
+typedef struct sgpk_item_view {
+    uint32_t         slot;
+    sgpk_string_view id;
+    uint16_t         count;
+    uint16_t         damage;
+    const uint8_t*   data;
+    size_t           data_size;
+} sgpk_item_view;
+
+typedef struct sgpk_container_view {
+    uint64_t               cell;
+    const sgpk_item_view*  items;
+    size_t                 item_count;
+} sgpk_container_view;
+
+typedef struct sgpk_block_entity_view {
+    uint64_t       cell;
+    const uint8_t* nbt;
+    size_t         nbt_size;
+} sgpk_block_entity_view;
+
+typedef struct sgpk_chunk_view {
+    int32_t          origin[3];
+    uint8_t          size[3];
+    const uint32_t*  cells;
+    size_t           cell_count;
+} sgpk_chunk_view;
+
+typedef int (*sgpk_chunk_fn)(const sgpk_chunk_view* chunk, void* user);
+
+typedef struct sgpk_archive sgpk_archive;
+
+typedef struct sgpk_archive_open_desc {
+    uint32_t       struct_size;
+    uint32_t       abi_version;
+    const char*    path;
+    const uint8_t* memory;
+    size_t         memory_size;
+    uint32_t       content;
+    uint32_t       integrity;
+    uint64_t       pack_cache_bytes;
+} sgpk_archive_open_desc;
+
+sgpk_status sgpk_archive_open(const sgpk_archive_open_desc* desc, sgpk_archive** out,
+                              sgpk_error* error);
+void        sgpk_archive_close(sgpk_archive* archive);
+size_t      sgpk_archive_structure_count(const sgpk_archive* archive);
+size_t      sgpk_archive_pack_count(const sgpk_archive* archive);
+sgpk_status sgpk_archive_structure_at(const sgpk_archive* archive, size_t index,
+                                      sgpk_structure_info_view* out, sgpk_error* error);
+sgpk_status sgpk_archive_structure_meta(const sgpk_archive* archive, size_t index,
+                                        sgpk_structure_meta* out, sgpk_error* error);
+sgpk_status sgpk_archive_palette(const sgpk_archive* archive, size_t index,
+                                 sgpk_palette_span* out, sgpk_error* error);
+sgpk_status sgpk_archive_liquids(const sgpk_archive* archive, size_t index,
+                                 const sgpk_liquid** out, size_t* count, sgpk_error* error);
+sgpk_status sgpk_archive_block_entities(const sgpk_archive* archive, size_t index,
+                                        const sgpk_block_entity_view** out, size_t* count,
+                                        sgpk_error* error);
+sgpk_status sgpk_archive_containers(const sgpk_archive* archive, size_t index,
+                                    const sgpk_container_view** out, size_t* count,
+                                    sgpk_error* error);
+sgpk_status sgpk_archive_decode_grid(const sgpk_archive* archive, size_t index,
+                                     int32_t* out_grid, size_t cell_count, sgpk_error* error);
+sgpk_status sgpk_archive_visit_chunks(const sgpk_archive* archive, size_t index,
+                                      sgpk_chunk_fn visitor, void* user, sgpk_error* error);
+sgpk_status sgpk_archive_verify(const sgpk_archive* archive, sgpk_error* error);
+
+typedef struct sgpk_archive_writer sgpk_archive_writer;
+
+typedef struct sgpk_archive_write_desc {
+    uint32_t    struct_size;
+    uint32_t    abi_version;
+    const char* path;
+    uint32_t    compression;
+    uint32_t    content;
+    uint64_t    pack_target;
+} sgpk_archive_write_desc;
+
+typedef struct sgpk_structure_desc {
+    uint32_t                  struct_size;
+    uint32_t                  abi_version;
+    const char*               name;
+    int32_t                   min[3];
+    int32_t                   size[3];
+    uint32_t                  palette_count;
+    const sgpk_palette_item*  palette;
+    const int32_t*            grid;
+    uint32_t                  liquid_count;
+    const sgpk_liquid*        liquids;
+    uint32_t                  block_entity_count;
+    const sgpk_block_entity*  block_entities;
+    uint8_t                   edition;
+    uint32_t                  edition_version;
+    const char*               source_pack;
+    uint32_t                  container_count;
+    const sgpk_container_input* containers;
+} sgpk_structure_desc;
+
+sgpk_status sgpk_archive_writer_open(const sgpk_archive_write_desc* desc,
+                                     sgpk_archive_writer** out, sgpk_error* error);
+sgpk_status sgpk_archive_writer_write_structure(sgpk_archive_writer* writer,
+                                                const sgpk_structure_desc* structure,
+                                                uint32_t encoding, sgpk_error* error);
+sgpk_status sgpk_archive_writer_finish(sgpk_archive_writer* writer, uint64_t* out_bytes,
+                                       sgpk_error* error);
+void        sgpk_archive_writer_close(sgpk_archive_writer* writer);
+uint64_t    sgpk_archive_writer_bytes(const sgpk_archive_writer* writer);
+
+typedef struct sgpk_archive_chunk_sink sgpk_archive_chunk_sink;
+
+sgpk_status sgpk_archive_writer_begin_chunks(sgpk_archive_writer* writer,
+                                             const sgpk_structure_desc* structure,
+                                             sgpk_archive_chunk_sink** out, sgpk_error* error);
+sgpk_status sgpk_archive_chunk_sink_write(sgpk_archive_chunk_sink* sink, const int32_t origin[3],
+                                          const uint8_t size[3], const int32_t* cells,
+                                          size_t cell_count, sgpk_error* error);
+sgpk_status sgpk_archive_chunk_sink_liquids(sgpk_archive_chunk_sink* sink,
+                                            const sgpk_liquid* liquids, uint32_t count,
+                                            sgpk_error* error);
+sgpk_status sgpk_archive_chunk_sink_block_entities(sgpk_archive_chunk_sink* sink,
+                                                   const sgpk_block_entity* entities, uint32_t count,
+                                                   sgpk_error* error);
+sgpk_status sgpk_archive_chunk_sink_containers(sgpk_archive_chunk_sink* sink,
+                                               const sgpk_container_input* containers,
+                                               uint32_t count, sgpk_error* error);
+sgpk_status sgpk_archive_chunk_sink_commit(sgpk_archive_chunk_sink* sink, sgpk_error* error);
+void        sgpk_archive_chunk_sink_close(sgpk_archive_chunk_sink* sink);
+
 /* 版本信息（便于 FFI 绑定自检）。 */
 uint32_t sgpk_format_major(void);
 uint32_t sgpk_format_minor(void);

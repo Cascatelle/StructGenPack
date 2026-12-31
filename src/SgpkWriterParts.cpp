@@ -66,15 +66,42 @@ std::uint64_t hashBytes(std::vector<std::uint8_t> const& body) {
 }
 
 std::size_t compressedSize(std::vector<std::vector<std::uint8_t>> const& bodies) {
-    std::vector<std::uint8_t> all;
     std::size_t               total = 0;
     for (auto const& body : bodies) total += body.size();
-    all.reserve(total);
-    for (auto const& body : bodies) all.insert(all.end(), body.begin(), body.end());
-    std::vector<std::uint8_t> compressed;
-    // 只用于「分块 vs 整条」的取舍估算，用低压缩档换速度；实际写盘仍用最高档。
-    if (!deflateRawLevel(all.data(), all.size(), compressed, 1)) return total;
-    return compressed.size();
+    mz_stream stream{};
+    if (mz_deflateInit2(&stream, 1, MZ_DEFLATED, -MZ_DEFAULT_WINDOW_BITS, 9,
+                        MZ_DEFAULT_STRATEGY) != MZ_OK) {
+        return total;
+    }
+    std::vector<std::uint8_t> buffer(64 * 1024);
+    std::size_t               compressed = 0;
+    auto const consume = [&](std::uint8_t const* data, std::size_t size, int flush) -> bool {
+        stream.next_in = const_cast<std::uint8_t*>(data);
+        stream.avail_in = static_cast<unsigned int>(size);
+        for (;;) {
+            stream.next_out = buffer.data();
+            stream.avail_out = static_cast<unsigned int>(buffer.size());
+            auto const status = mz_deflate(&stream, flush);
+            if (status != MZ_OK && status != MZ_STREAM_END && status != MZ_BUF_ERROR) return false;
+            auto const produced = buffer.size() - stream.avail_out;
+            compressed += produced;
+            if (status == MZ_STREAM_END) return true;
+            if (status == MZ_BUF_ERROR && produced == 0) return false;
+            if (flush != MZ_FINISH && stream.avail_in == 0) return true;
+        }
+    };
+    for (auto const& body : bodies) {
+        if (!consume(body.data(), body.size(), MZ_NO_FLUSH)) {
+            mz_deflateEnd(&stream);
+            return total;
+        }
+    }
+    if (!consume(nullptr, 0, MZ_FINISH)) {
+        mz_deflateEnd(&stream);
+        return total;
+    }
+    mz_deflateEnd(&stream);
+    return compressed;
 }
 
 bool encodeExtras(std::span<StructureInput const> structures, ExtraSections& out, std::string& error) {

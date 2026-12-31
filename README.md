@@ -4,8 +4,8 @@ SGPK 是一种面向 **Minecraft 投影与结构** 的单文件存档格式：�
 单结构体积只受 64 位计数与内存限制；同时提供一个不依赖 Minecraft 服务端的 C++ 静态库
 与稳定 C ABI，让 C / C++ / Python / JavaScript / Rust / Go 都能读写同一种 `.sgpk` 文件。
 
-本项目是 **独立库**：不依赖 LitematicaBE、StructGen 或任何 Minecraft 服务端组件，
-采用 **MIT License**，格式规范与实现都是本项目自己的。
+本项目是 **独立库**：不依赖任何游戏服务端、插件或外部结构工具，采用 **MIT License**，
+格式规范与实现都是本项目自己的。
 
 ## 示例
 
@@ -65,7 +65,7 @@ if (sgpk_load("demo.sgpk", 0, &data, &error) == 0) {
 
 SGPK 不是「又一个 NBT 结构文件」，而是为**投影库、转换工具和跨语言服务**设计的容器格式。
 下面按格式机制逐项对比；`.mcstructure` 是基岩版结构方块/结构命令使用的格式，
-`.litematic` 是 Java 版 Litematica 模组的存档格式。
+`.litematic` 是 Java 版结构存档格式。
 
 ### 总览
 
@@ -80,7 +80,7 @@ SGPK 不是「又一个 NBT 结构文件」，而是为**投影库、转换工�
 | 方块实体/物品 | 原始 BE NBT + 可选结构化 `items` 段 | `block_position_data` | `TileEntities` |
 | 液体 | 独立附加层段（type 6） | `block_indices` 第二层 | 方块状态（如 `waterlogged`） |
 | 调用接口 | 稳定 C ABI + C++ 库 + 多语言参考实现 | 自行解析 NBT | 自行解析 NBT |
-| 规范/许可 | 独立规范与实现，MIT | 基岩内部格式，社区文档 | Litematica 模组的事实格式 |
+| 规范/许可 | 独立规范与实现，MIT | 基岩内部格式，社区文档 | Java 社区结构格式 |
 
 ### 1. 单文件多结构，结构级元数据
 
@@ -125,13 +125,14 @@ SGPK 的格式设计允许按结构/区块定位：
   不解析方块实体或容器物品；
 - 解码按结构进行，不需要先构造完整 NBT 树。
 
-当前 C++ 读取器是简单实现：打开时仍会读入文件并解压各段，但「按结构解码 + 掩码跳过
-可选内容」已经可用；格式本身为后续的局部读取/流式实现留了索引基础。
+当前 1.5 的 `Archive` 读取端只读 header、段表、manifest 和显式请求的元数据；pack 在
+访问区块时才读取、校验并按 LRU 缓存。`visitChunks` 可逐 16³ 区块消费，不生成整网格；
+`decode` 只在明确请求时物化。平铺（mode 5）记录是格式级例外，必须整体解压后再切片。
 
 ### 5. 版本方言与内容分层
 
-基岩格式只能表达基岩方块；Java 格式只能表达 Java 方块。跨版本转换通常需要第三方
-工具先解析 NBT，再按映射表重建。
+基岩格式只能表达基岩方块；Java 格式只能表达 Java 方块。跨版本转换通常需要外部工具
+先解析 NBT，再按映射表重建。
 
 SGPK 把版本信息放进结构级 `edition` 段，并分别保存：
 
@@ -173,7 +174,7 @@ SGPK 的 1.x 规则是：主版本不变、只加可选段；读取端必须接�
 1.2 的 `edition` / `items` 就是这样加进来的：旧读取端仍能读方块，新读取端可以按需使用
 新内容；写入端不写新段时输出等价于旧版文件。
 
-`.mcstructure` 的字段由基岩版本决定，`.litematic` 由 Litematica 版本决定，第三方无法
+`.mcstructure` 的字段由基岩版本决定，`.litematic` 由 Java 端结构版本决定，第三方无法
 在不影响既有工具的前提下扩展。
 
 ### 9. 实际表现
@@ -181,12 +182,11 @@ SGPK 的 1.x 规则是：主版本不变、只加可选段；读取端必须接�
 SGPK 不是所有场景都占优：
 
 - 如果目标就是「游戏内结构方块直接加载」，`.mcstructure` 是原生选择；
-- 如果只在 Java 端用 Litematica，`.litematic` 是现成选择；
+- 如果只在 Java 端使用 `.litematic`，它是现成选择；
 - SGPK 需要转换器/工具才能与这两个生态互通；
 - 高熵数据上 SGPK 的压缩率不会显著超过通用 gzip；
 - 方块实体原始 NBT 跨版本并不通用，跨版本仍需转换层；
-- 当前库的读取实现仍是「打开时解压各段」，局部读取能力是格式与 API 的设计目标，
-  后续才做流式优化。
+- 平铺（mode 5）记录无法局部解压；其余记录可按区块读取，`Stream` 写端不会生成平铺记录。
 
 **适合 SGPK 的场景**：大型投影/结构库、需要单文件多结构、跨语言工具链、
 Java↔基岩转换管线、需要段级校验和稳定 C ABI 的宿主（插件/服务端/桌面工具）。
@@ -211,4 +211,4 @@ Java↔基岩转换管线、需要段级校验和稳定 C ABI 的宿主（插件
 MIT License，见 [LICENSE](LICENSE)。内置的 miniz（raw deflate / inflate / CRC32）为 public domain / Unlicense，
 见 [prebuilt/windows-x64/THIRD_PARTY_NOTICES.md](prebuilt/windows-x64/THIRD_PARTY_NOTICES.md)。
 
-本项目不包含、也不链接 LitematicaBE（AGPL-3.0）的代码；StructGen 已改为 MIT 且不是本项目的依赖。
+本项目不包含、也不链接任何外部项目代码；库本身只依赖标准库与 miniz。

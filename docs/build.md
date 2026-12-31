@@ -1,12 +1,12 @@
 # 构建与预编译库
 
-SGPK 是独立的 C++20 静态库：不依赖 Minecraft 服务端、不依赖 HologramLib，也不需要
-LeviLamina。唯一第三方依赖是 miniz（raw deflate / inflate / CRC32，public domain）。
+SGPK 是独立的 C++20 静态库：不依赖任何游戏服务端、插件或外部结构工具。
+唯一第三方依赖是 miniz（raw deflate / inflate / CRC32，public domain）。
 
 ## 从源码构建
 
 ```powershell
-cd mods/StructGenPack
+cd StructGenPack
 XMAKE_STATS=false xmake -y
 ```
 
@@ -33,7 +33,7 @@ clang++ -std=c++20 -O2 -Iinclude -c src/*.cpp
 
 ## 预编译库
 
-`prebuilt/windows-x64/` 提供 v1.4.0 的 Windows x64 静态库：
+`prebuilt/windows-x64/` 提供 v1.5.0 的 Windows x64 静态库：
 
 ```text
 prebuilt/windows-x64/
@@ -43,7 +43,7 @@ prebuilt/windows-x64/
 └── README.md                # 链接示例与注意事项
 ```
 
-- 编译器：clang-cl；运行时：**/MD**
+- 编译器：MSVC / clang-cl（同一 MSVC ABI）；运行时：**/MD**
 - 库内包含 `std::vector` / `std::string` 等 C++ 对象，调用方必须使用相同 CRT（/MD），
   混用 /MT 或不同运行库会出问题
 - C 程序也可以链接（对象里带有 `/DEFAULTLIB` 指令），推荐用 C++ 链接器或
@@ -72,7 +72,7 @@ target_link_libraries(app PRIVATE sgpk)
 ## 版本
 
 - 格式版本：1.2（`sgpk_format_major/minor`）
-- 库版本字符串：`SGPK 1.4.0`
+- 库版本字符串：`SGPK 1.5.0`
 - 预编译包版本：见 `prebuilt/windows-x64/VERSION`
 
 ## 校验预编译包

@@ -1,16 +1,19 @@
 #pragma once
 
 // SGPK：单文件多包封存的投影存档格式（见 docs/format.md）。
-// 本模块只依赖标准库与 miniz，不依赖 BDS / LeviLamina，便于离线回归。
+// 本模块只依赖标准库与 miniz，不依赖任何游戏服务端，便于离线回归。
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace sgpk {
+
+struct ArchiveState;
 
 inline constexpr std::uint8_t  kMagic[4]         = {'S', 'G', 'P', 'K'};
 inline constexpr std::uint16_t kVersionMajor     = 1;
@@ -163,10 +166,10 @@ public:
                                    ReadOptions options = {});
 
     // 文件里实际被加载的内容（未请求的位为 0）。
-    [[nodiscard]] ContentMask contentMask() const noexcept { return mContentMask; }
+    [[nodiscard]] ContentMask contentMask() const noexcept;
 
-    [[nodiscard]] std::size_t     structureCount() const noexcept { return mStructures.size(); }
-    [[nodiscard]] std::size_t     packCount() const noexcept { return mPacks.size(); }
+    [[nodiscard]] std::size_t     structureCount() const noexcept;
+    [[nodiscard]] std::size_t     packCount() const noexcept;
     [[nodiscard]] StructureInfo   structure(std::size_t index) const;
     [[nodiscard]] PaletteItem const* paletteItem(std::size_t structureIndex, std::size_t paletteIndex) const;
     [[nodiscard]] std::size_t liquidCount(std::size_t structureIndex) const noexcept;
@@ -186,43 +189,8 @@ public:
     [[nodiscard]] FormatError decode(std::size_t index, std::vector<std::int32_t>& grid) const;
 
 private:
-    struct ChunkRef {
-        std::int32_t  cx{};
-        std::int32_t  cy{};
-        std::int32_t  cz{};
-        std::uint32_t packId{};
-        std::uint32_t offset{};
-    };
-
-    struct StructureRecord {
-        StructureInfo             info;
-        std::int32_t              gridMin[3]{};
-        std::uint8_t              flags{};
-        ChunkRef                  flat{};
-        std::vector<ChunkRef>     chunks;
-        std::vector<LiquidEntry>  liquids;
-        std::vector<BlockEntityInput> blockEntities;
-        Edition                   edition{Edition::Unknown};
-        std::uint32_t             editionVersion{};
-        std::string               sourcePack;
-        std::vector<Container>    containers;
-    };
-
-    [[nodiscard]] bool parsePalette(std::vector<std::uint8_t> const& raw);
-    [[nodiscard]] bool parseManifest();
-    [[nodiscard]] bool parseLiquids(std::vector<std::uint8_t> const& raw);
-    [[nodiscard]] bool parseBlockEntities(std::vector<std::uint8_t> const& raw);
-    [[nodiscard]] bool parseEditions(std::vector<std::uint8_t> const& raw);
-    [[nodiscard]] bool parseItems(std::vector<std::uint8_t> const& raw);
-    [[nodiscard]] bool decodeChunk(ChunkRef const& ref, std::vector<std::uint32_t>& ids,
-                                   std::uint8_t& dx, std::uint8_t& dy, std::uint8_t& dz) const;
-
-    ContentMask                                  mContentMask{ContentMask::Default};
-    std::vector<std::uint8_t>                    mFile;
-    std::vector<std::uint8_t>                    mManifest;
-    std::vector<std::vector<std::uint8_t>>       mPacks;
-    std::vector<std::vector<PaletteItem>>        mPalettes; // 按结构分开
-    std::vector<StructureRecord>                 mStructures;
+    struct Impl;
+    std::shared_ptr<Impl> mImpl;
 };
 
 } // namespace sgpk

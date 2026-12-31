@@ -67,8 +67,9 @@ bool deflateInto(std::vector<std::uint8_t> const& raw, Section& section, FormatE
 
 } // namespace
 
-FormatError writeSgpk(std::filesystem::path const& path, std::span<StructureInput const> structures,
-                      WriteOptions const& options, std::size_t* outBytes) {
+FormatError writeSgpkLegacy(std::filesystem::path const& path,
+                            std::span<StructureInput const> structures,
+                            WriteOptions const& options, std::size_t* outBytes) {
     FormatError error;
     if (structures.empty()) {
         error.message = "没有可写的结构";

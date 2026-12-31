@@ -1,19 +1,19 @@
 # SGPK 预编译静态库（Windows x64）
 
-- 版本：**1.4.0**（格式 1.2）
+- 版本：**1.5.0**（格式 1.2）
 - 平台：Windows x64，MSVC ABI
-- 编译器：clang-cl，**/MD** 运行时
+- 编译器：MSVC / clang-cl（同一 MSVC ABI），**/MD** 运行时
 - 自包含：已合并 miniz（public domain / Unlicense），链接时不需要额外库
-- 新增：C ABI 写入器（`sgpk_writer_*`，直接创建 .sgpk）、`sgpk_load` 一次读取、附加层/方块实体 getter
-- 1.3.0：C++ 命名空间由 `litematicabe::core::sgpk` 改为 `sgpk`（C ABI 不变）
-- 1.4.0：格式 1.2，新增可选段 edition（版本方言）与 items（容器物品）；新增读取/写入内容掩码
+- 1.5.0：新增 1.5 的 C++ `Archive` / `ArchiveWriter` 惰性按需接口、流式区块写入
+  与 C ABI v2（`sgpk_archive_*`）；旧 C/C++ 接口全部保留
+- 1.4.0：格式 1.2，新增 edition/items 可选段与内容掩码
 
 ## 内容
 
 ```text
 prebuilt/windows-x64/
-├── include/sgpk.h          # C ABI
-├── include/sgpk/*.h        # C++ 公共头（SgpkFormat.h 等）
+├── include/sgpk.h          # C ABI（旧接口 + v2）
+├── include/sgpk/*.h        # C++ 公共头
 ├── lib/sgpk.lib            # 静态库（含 miniz）
 ├── VERSION
 ├── SHA256SUMS
@@ -44,33 +44,34 @@ set_target_properties(sgpk PROPERTIES
 target_link_libraries(app PRIVATE sgpk)
 ```
 
-注意：必须使用 **/MD**（动态 CRT）；库内的 `std::vector`/`std::string` 等对象会跨库边界释放，混用 /MT 或不同 CRT 会出问题。
+注意：必须使用 **/MD**（动态 CRT）；库内的 `std::vector`/`std::string` 等对象会跨库边界
+释放，混用 /MT 或不同 CRT 会出问题。
 
-## 最小示例
+## 最小示例（C ABI v2，按需读取）
 
 ```c
 #include "sgpk.h"
 
-const char* error = NULL;
-sgpk_reader* reader = sgpk_open("sample.sgpk", &error);
-if (!reader) return 1;
+sgpk_archive_open_desc open_desc = {
+    sizeof(open_desc), SGPK_ARCHIVE_ABI_VERSION,
+    "sample.sgpk", NULL, 0,
+    SGPK_CONTENT_BLOCKS, 0 /* OnAccess */, 0
+};
+sgpk_error error;
+sgpk_archive* archive = NULL;
+if (sgpk_archive_open(&open_desc, &archive, &error) != SGPK_ARCHIVE_OK) return 1;
 
-for (uint32_t i = 0; i < sgpk_structure_count(reader); ++i) {
-    sgpk_structure_info info = sgpk_structure(reader, i);
-    int32_t* grid = NULL;
-    if (sgpk_decode(reader, i, &grid) == 0) {
-        /* grid 长度 = info.size[0]*size[1]*size[2]，-1 表示默认方块 */
-        for (int32_t p = 0; p < info.palette_count; ++p) {
-            sgpk_palette_item item = sgpk_palette(reader, i, (uint32_t)p);
-            /* item.name / item.state_count … */
-        }
-        sgpk_free(grid);
-    }
+sgpk_structure_info_view info;
+if (sgpk_archive_structure_at(archive, 0, &info, &error) == SGPK_ARCHIVE_OK) {
+    /* 逐 16³ 区块消费，不分配整网格 */
+    sgpk_archive_visit_chunks(archive, 0, on_chunk, user, &error);
 }
-sgpk_close(reader);
+sgpk_archive_close(archive);
 ```
 
-完整 API 见 `include/sgpk.h`，格式说明见仓库 `docs/format.md`。
+`sgpk_archive_visit_chunks` 的回调收到 `sgpk_chunk_view`，其中 `cells` 的尺寸为
+`size[0]*size[1]*size[2]`，顺序为 `(y*dz+z)*dx+x`。完整接口见 `include/sgpk.h`，
+设计说明见仓库 `docs/api-c.md` 与 `docs/design/api-performance.md`。
 
 ## 校验
 

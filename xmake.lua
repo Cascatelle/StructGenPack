@@ -1,6 +1,6 @@
 --[[
     StructGenPack（SGPK）：投影/结构存档格式的静态库。
-    独立项目，纯 MIT；不依赖 LitematicaBE 或 StructGen 的代码与构建。
+    独立项目，纯 MIT；不依赖任何游戏服务端或外部结构工具。
 
     产物：
       sgpk   静态库（C++ 编解码 + 稳定 C ABI）
@@ -22,3 +22,30 @@ target("sgpk")
     add_packages("miniz")
     add_includedirs("include")
     add_files("src/*.cpp")
+
+target("sgpk_selftest")
+    set_kind("binary")
+    set_languages("c++20")
+    add_cxflags("/utf-8")
+    add_packages("miniz")
+    add_includedirs("include")
+    add_files("src/*.cpp", "tests/sgpk_selftest.cpp")
+
+target("sgpk_cabi_test")
+    set_kind("binary")
+    set_languages("c++20")
+    add_cxflags("/utf-8")
+    add_packages("miniz")
+    add_includedirs("include")
+    add_files("src/*.cpp", "tests/sgpk_c_abi_test.cpp")
+
+target("sgpk_bench")
+    set_kind("binary")
+    set_languages("c++20")
+    add_cxflags("/utf-8")
+    add_packages("miniz")
+    add_includedirs("include")
+    add_files("src/*.cpp", "tests/sgpk_bench.cpp")
+    if is_plat("windows") then
+        add_syslinks("psapi")
+    end

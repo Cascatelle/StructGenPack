@@ -199,12 +199,77 @@ int sgpk_writer_add_ex(sgpk_writer*, const sgpk_structure_input_ex*, const char*
 
 `sgpk_writer_add_ex` 与 `sgpk_writer_add` 用法一致；不填扩展字段时输出与 1.1 等价。
 
+## C ABI v2：归档、按需视图与流式写入（1.5.0）
+
+旧函数全部保留。新代码使用 `sgpk_archive_*` 与 `sgpk_archive_writer_*`：
+
+```c
+typedef struct sgpk_archive_open_desc {
+    uint32_t struct_size;   /* sizeof(sgpk_archive_open_desc) */
+    uint32_t abi_version;   /* SGPK_ARCHIVE_ABI_VERSION */
+    const char* path;       /* 与 memory 二选一 */
+    const uint8_t* memory;
+    size_t memory_size;
+    uint32_t content;       /* SGPK_CONTENT_*；0 表示仅元数据 */
+    uint32_t integrity;     /* 0=OnAccess，1=Full */
+    uint64_t pack_cache_bytes;
+} sgpk_archive_open_desc;
+
+sgpk_status sgpk_archive_open(const sgpk_archive_open_desc* desc,
+                              sgpk_archive** out, sgpk_error* error);
+```
+
+- 每个请求结构以 `struct_size` 和 `abi_version == 2` 校验；后续版本只追加字段。
+- `sgpk_status` 为 0 成功；错误同时写入调用方的 `sgpk_error`（固定消息缓冲），
+  不再依赖线程局部 `last_error`。
+- `sgpk_archive_open` 默认只读元数据；`Integrity::OnAccess` 不读取 pack。
+  内存打开借用 `memory`，调用方须保证其在归档存活期间有效。
+- `sgpk_archive_palette` 返回 `sgpk_palette_span`（`items + count`）；
+  `sgpk_archive_liquids` / `block_entities` / `containers` 返回连续视图 + 数量。
+  所有指针归归档所有，关闭后失效。
+- `sgpk_archive_decode_grid(archive, index, out, cell_count, error)` 写入调用方缓冲区，
+  `cell_count` 必须等于 `size.x*size.y*size.z`。
+- `sgpk_archive_visit_chunks` 用回调逐 16³ 区块消费，回调返回非 0 可提前停止。
+- `sgpk_archive_verify` 校验全部段 CRC 并试解压，不保留 pack。
+
+写入：
+
+```c
+sgpk_archive_write_desc desc = {
+    sizeof(desc), SGPK_ARCHIVE_ABI_VERSION, "out.sgpk",
+    1 /* Balanced */, SGPK_CONTENT_ALL, 0 /* 默认 1 MiB */
+};
+sgpk_archive_writer* writer = NULL;
+sgpk_archive_writer_open(&desc, &writer, &error);
+
+sgpk_structure_desc input = {
+    sizeof(input), SGPK_ARCHIVE_ABI_VERSION,
+    "demo", {0, 0, 0}, {2, 2, 2},
+    palette_count, palette, grid,
+    liquid_count, liquids,
+    block_entity_count, block_entities,
+    SGPK_EDITION_BEDROCK, 0, "source:pack",
+    container_count, containers
+};
+sgpk_archive_writer_write_structure(writer, &input, 0 /* Stream */, &error);
+uint64_t bytes = 0;
+sgpk_archive_writer_finish(writer, &bytes, &error);
+sgpk_archive_writer_close(writer);
+```
+
+- `sgpk_archive_writer_write_structure` 支持编码 `0=Stream`、`1=Smallest`、`2=Flat`；
+  输入网格、调色板、NBT、物品数据在调用期间借用，返回后可以释放。
+- `sgpk_archive_writer_begin_chunks` + `sgpk_archive_chunk_sink_write` 逐区块写入，
+  可附加液体、方块实体、容器后 `commit`；中途 `close` 未提交会使归档 `finish` 失败。
+- `sgpk_archive_writer_finish` 使用同目录临时文件和原子替换；失败不破坏已有目标。
+- 旧 `sgpk_writer_add` / `sgpk_writer_add_ex` 仍可用，但会复制输入；优先使用 v2。
+
 ## 版本
 
 ```c
 uint32_t    sgpk_format_major(void);   /* 1 */
 uint32_t    sgpk_format_minor(void);   /* 1 */
-const char* sgpk_version_string(void); /* "SGPK 1.4.0" */
+const char* sgpk_version_string(void); /* "SGPK 1.5.0" */
 ```
 
 绑定层建议在初始化时检查 `sgpk_format_major() == 1`。

@@ -1,9 +1,70 @@
 # C++ API
 
-公共头：`include/sgpk/SgpkFormat.h`（命名空间 `sgpk`）。
+公共头：`include/sgpk/SgpkArchive.h`、`include/sgpk/SgpkWriter.h`（推荐）与
+`include/sgpk/SgpkFormat.h`（兼容接口），命名空间均为 `sgpk`。
 只需要标准库与 miniz，不依赖 Minecraft 服务端。
 
-## 数据结构
+## 推荐接口（1.5.0）
+
+### 读取
+
+```cpp
+ArchiveReadOptions options;
+options.content = Content::Blocks; // 默认只加载调色板、网格和液体
+options.integrity = Integrity::OnAccess;
+auto opened = Archive::open(path, options);
+if (!opened.ok()) { /* opened.error().message */ }
+auto archive = std::move(opened).value();
+
+auto view = archive.structure(0); // std::optional<StructureView>
+auto blocks = view ? view->blocks() : std::nullopt;
+if (blocks) {
+    auto error = blocks->visitChunks([](ChunkView const& chunk) {
+        // chunk.origin 相对结构最小角，cells 按 (y*dz+z)*dx+x 排列
+        return true;
+    });
+    // 需要完整网格时才调用：
+    auto grid = blocks->decode(); // Result<DecodedGrid>
+    auto own = std::move(grid).value().takeCells();
+}
+```
+
+- `Content` 独立控制 Blocks / BlockEntities / Items / Entities；未请求的位为 `nullopt`。
+- `Archive::open` 只读 header、段表、manifest 和显式请求的元数据，不触碰 pack。
+- `Integrity::OnAccess` 在访问段/解码时校验 CRC；`Integrity::Full` 在打开时校验全部段。
+- `packCacheBytes` 控制解压 pack 的 LRU 缓存上限，默认 8 MiB。
+- `openBorrowed(span)` 借用内存，`openOwned(vector)` 接管内存；两者都不复制文件。
+- `StructureInfoView`、`PaletteView`、`ItemView` 等使用 `string_view` / `span`；
+  `DecodedGrid` 拥有网格，并可经 `takeCells()` 无复制移交给转换器。
+- 错误使用 `Result<T>` 与 `Error{code, message, fileOffset, structure, section}`；
+  结构下标错误用 `std::optional` 返回，未请求内容用 `nullopt` 区分。
+
+### 写入
+
+```cpp
+StructureDescView desc; // name/min/size/palette/edition/sourcePack
+StructureInputView input{desc, grid, liquids, blockEntities, containers};
+ArchiveWriteOptions options;
+options.compression = Compression::Balanced;
+auto writer = ArchiveWriter::create(path, options);
+auto written = writer.value().writeStructure(input, Encoding::Stream);
+auto finished = writer.value().finish(); // 原子替换，失败不破坏旧文件
+```
+
+- 输入全部是借用视图，调用返回后即可释放；writer 不复制整网格。
+- `Encoding::Stream` 逐区块写入且内存与文件大小无关；`Encoding::Smallest` 比较分块与
+  整条编码（需要完整网格）；`Encoding::Flat` 强制整条记录。
+- `Compression::Fast/Balanced/Size` 对应 miniz 1/6/9 档；旧 `writeSgpk` 固定使用 `Size`。
+- `beginChunkedStructure(desc)` 返回 `StructureSink`，可逐 16³ 区块写入并提交；
+  它不接受自动选小，避免在后台保留整结构。
+- 写入先落到同目录临时文件；`finish` 成功后才替换目标。`ArchiveWriter` 未提交时会留下
+  明确错误，不能静默生成半文件。
+
+## 兼容接口（1.4.0 及以前）
+
+以下接口继续保留并转调新读写实现，适合旧调用方迁移期间使用。
+
+### 数据结构
 
 ```cpp
 struct StateEntry { std::string key; std::string value; std::uint8_t type{8}; };
@@ -107,8 +168,8 @@ public:
 };
 ```
 
-`open` 会读取整文件、校验 header 与段 CRC、解压各段并解析 manifest/调色板；
-`decode` 才真正解区块记录，因此可以只取需要的结构。
+`open` 通过新归档层校验全部段，`decode` 按结构读取 pack；`Reader` 只作为兼容适配器，
+新代码应使用 `Archive`。
 
 `BlockEntityView` 的 `nbt` 是 `std::span<std::uint8_t const>`，指向 reader 内部数据。
 
